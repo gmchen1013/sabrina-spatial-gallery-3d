@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>舞繪天跡・空間光影藝廊 3D 原型｜莎繽娜 Sabrina Wu · Sabrinarticle</title>
+  <meta name="description" content="以 Three.js 打造的莎文主藝 Sabrinarticle 互動 3D 空間藝廊原型，結合隔空視訊手勢、陀螺儀傾斜感測、聲波共振與空中潑畫光軌。" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Noto+Sans+TC:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css?v=4" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body data-theme="stage">
+  <!-- 3D WebGL 舞台 -->
+  <div id="canvasMount" aria-label="莎文主藝 3D 空間藝廊畫布"></div>
+
+  <!-- 啟動淡出層 -->
+  <div class="boot-overlay" id="bootOverlay">
+    <div class="boot-sub">Sabrinarticle · Spatial 3D Atelier</div>
+    <h1 class="boot-title">舞繪天跡・空間光影藝廊</h1>
+    <div class="boot-status" id="bootStatus">正在喚醒光影與色彩……</div>
+  </div>
+
+  <!-- 頂部美術館導覽列 -->
+  <header class="hud-header">
+    <div class="brand-block">
+      <div class="brand-emblem" aria-hidden="true">S</div>
+      <div class="brand-titles">
+        <span class="brand-zh">莎文主藝｜舞繪天跡 3D</span>
+        <span class="brand-en">Sabrinarticle · Traces of Grace Spatial Prototype</span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="hud-pill" id="themeToggleBtn" title="切換藝廊白／劇場黑（快捷鍵 L）">
+        <span class="dot"></span>
+        <span>🌙</span>
+        <span class="label-text">沉浸劇場黑</span>
+      </button>
+
+      <button type="button" class="hud-pill" id="bgmToggleBtn" title="播放《恩典微光》原創配樂並啟動聲波共振（快捷鍵 M）">
+        <span class="dot"></span>
+        <span>♫</span>
+        <span class="label-text">恩典微光共振</span>
+      </button>
+
+      <button type="button" class="hud-pill" id="brushToggleBtn" title="開啟空中潑畫光軌模式（快捷鍵 B，或按住 Shift 拖曳）">
+        <span class="dot"></span>
+        <span>✦</span>
+        <span class="label-text">空中潑畫筆刷</span>
+      </button>
+
+      <button type="button" class="hud-pill hud-pill-clear hidden" id="headerClearBrushBtn" title="清除所有空中潑畫光軌（快捷鍵 C）">
+        <span>✕</span>
+        <span class="label-text">清除潑畫</span>
+        <span class="pill-count" id="headerPaintCount">0</span>
+      </button>
+
+      <button type="button" class="hud-pill active" id="sensorPanelToggle" title="開啟／收合空間感測控制面板">
+        <span class="dot"></span>
+        <span>◎</span>
+        <span class="label-text">空間感測控制</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 左側：多模態空間感測與控制面板 -->
+  <aside class="sensor-drawer" id="sensorDrawer" aria-label="空間感測與控制面板">
+    <div class="drawer-head">
+      <div>
+        <span class="drawer-eyebrow">Spatial Sensing &amp; Control</span>
+        <h2 class="drawer-title">空間感測控制中樞</h2>
+      </div>
+      <button type="button" class="icon-close" id="closeDrawerBtn" aria-label="收合面板">×</button>
+    </div>
+
+    <div class="drawer-scroll">
+      <!-- 1. AI 21 點手部骨架隔空手勢感知 -->
+      <section class="sensor-card">
+        <div class="sensor-card-head">
+          <div class="sensor-card-title">✋ AI 手勢隔空控制</div>
+          <button type="button" class="mini-btn mini-btn-sensor" id="webcamToggleBtn">啟動鏡頭</button>
+        </div>
+        <p class="sensor-desc">
+          <strong>🖐️ 張掌滑動</strong>旋轉 360° 視角 · <strong>🤏 捏合上下移</strong>縮放遠近<br/>
+          <strong>👈/👉 移至左右區停留 0.85 秒</strong>切畫 · <strong>✊ 握拳</strong>切全景 · <strong>☝️ 食指</strong>空中潑畫
+        </p>
+        <div class="webcam-stage">
+          <canvas id="webcamPreview" width="240" height="180"></canvas>
+          <div class="webcam-placeholder" id="webcamPlaceholder">
+            <span>尚未啟動攝影機</span>
+            <span>點擊右上「啟動鏡頭」開啟 AI 手勢追蹤</span>
+          </div>
+        </div>
+        <div class="meter-row">
+          <span>舞動能量</span>
+          <div class="meter-track"><div class="meter-fill" id="motionEnergyFill"></div></div>
+          <span id="motionEnergyPct">0%</span>
+        </div>
+        <div class="range-row">
+          <span>靈敏度</span>
+          <input type="range" id="sensitivitySlider" min="0.5" max="2.0" step="0.1" value="1.0" />
+          <span id="sensitivityVal">1.0×</span>
+        </div>
+        <div class="privacy-badge">🔒 21 點手部骨架 · 100% 瀏覽器本機端運算</div>
+      </section>
+
+      <!-- 2. 裝置陀螺儀＋虛擬空間傾斜墊 -->
+      <section class="sensor-card">
+        <div class="sensor-card-head">
+          <div class="sensor-card-title">🧭 陀螺儀傾角感測</div>
+          <button type="button" class="mini-btn mini-btn-sensor" id="gyroToggleBtn">裝置陀螺儀</button>
+        </div>
+        <p class="sensor-desc">
+          手機／平板可開啟實體陀螺儀；Mac 桌面版可直接拖曳下方<strong>虛擬傾斜羅盤</strong>，即時操控空間視角與壓克力反光角度。
+        </p>
+        <div class="gyro-pad-wrap">
+          <div class="gyro-pad" id="gyroPad" title="拖曳圓球模擬空間傾斜感測">
+            <div class="gyro-orb" id="gyroOrb"></div>
+          </div>
+          <div class="gyro-readout">
+            <div>橫滾 Roll：<code id="gyroRollVal">0°</code></div>
+            <div>俯仰 Pitch：<code id="gyroPitchVal">0°</code></div>
+            <div style="margin-top:0.35rem;">
+              <button type="button" class="mini-btn" id="gyroResetBtn">回正中心</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 聲波共振感測（展場原創音樂 / 環境麥克風） -->
+      <section class="sensor-card">
+        <div class="sensor-card-head">
+          <div class="sensor-card-title">🎙️ 聲波共振感測</div>
+        </div>
+        <p class="sensor-desc">
+          將聲音頻譜轉化為中央 3D 舞繪光帶與金粉粒子的呼吸韻律。支援官方配樂或現場麥克風收音。
+        </p>
+        <div class="spectrum-bars" id="spectrumBars" aria-hidden="true"></div>
+        <div class="audio-btn-row">
+          <button type="button" class="mini-btn" id="audioBgmBtn">♫ 恩典微光 BGM</button>
+          <button type="button" class="mini-btn" id="audioMicBtn">🎙️ 環境麥克風</button>
+        </div>
+      </section>
+
+      <!-- 4. 以身體作為畫筆：3D 空間潑畫光軌 -->
+      <section class="sensor-card">
+        <div class="sensor-card-head">
+          <div class="sensor-card-title">🎨 空間潑畫光軌</div>
+          <button type="button" class="mini-btn" id="clearBrushBtn">清除潑畫 (C)</button>
+        </div>
+        <p class="sensor-desc">
+          呼應「以身體作為畫筆」核心精神：開啟後拖曳畫面（或按住 <strong>Shift</strong> 拖曳，或配合攝影機揮手）即可在 3D 空間潑灑立體光軌。
+        </p>
+        <div class="swatch-row" id="swatchRow" aria-label="選擇顏料色票"></div>
+        <button type="button" class="mini-btn" id="drawerBrushToggle" style="width:100%;">開啟潑畫模式</button>
+      </section>
+    </div>
+  </aside>
+
+  <!-- 右側：美術館作品說明牌（聚焦畫作時優雅浮現） -->
+  <aside class="placard hidden" id="placard" aria-live="polite">
+    <div class="placard-top">
+      <div>
+        <div class="placard-eyebrow" id="placardEyebrow"></div>
+        <h3 class="placard-title" id="placardTitle"></h3>
+        <div class="placard-title-en" id="placardTitleEn"></div>
+      </div>
+      <button type="button" class="icon-close" id="placardClose" aria-label="返回全景">×</button>
+    </div>
+    <div class="placard-specs" id="placardSpecs"></div>
+    <blockquote class="placard-quote" id="placardQuote"></blockquote>
+    <div class="placard-sig">
+      <img src="./assets/sabrina_signature.png" alt="Sabrina Wu 手寫簽名" />
+      <span id="placardCounter">1 / 6</span>
+    </div>
+    <div class="placard-nav">
+      <button type="button" class="placard-btn" id="placardPrev">← 上一幅作品</button>
+      <button type="button" class="placard-btn" id="placardNext">下一幅作品 →</button>
+    </div>
+  </aside>
+
+  <!-- 底部：視角預設與 6 件核心畫作快捷導覽列 -->
+  <nav class="hud-dock" aria-label="視角與畫作導覽">
+    <div class="dock-bar" id="dockBar">
+      <button type="button" class="dock-btn active" data-preset="overview">全景俯瞰</button>
+      <button type="button" class="dock-btn" data-preset="walkin">走入藝廊</button>
+      <button type="button" class="dock-btn" data-preset="sculpture">舞繪光雕</button>
+      <button type="button" class="dock-btn" id="autoOrbitBtn" title="切換緩慢自動環景（Space）">⟳ 環景</button>
+      <span class="dock-sep" aria-hidden="true"></span>
+      <!-- 6 幅畫作按鈕由 JS 自動注入 -->
+    </div>
+    <div class="dock-hint">
+      拖曳旋轉視角 · 滾輪縮放 · 點擊畫作聚焦 · 按住 Shift 空中潑畫 · C 清除潑畫 · 鍵盤 1–6 / ← → / L 切換燈光
+    </div>
+  </nav>
+
+  <!-- 互動輔助提示層 -->
+  <div class="hover-tag" id="hoverTag"></div>
+
+  <div class="dwell-indicator left" id="dwellLeft">
+    <div class="dwell-ring">0%</div>
+    <div class="dwell-label">← 上一幅</div>
+  </div>
+  <div class="dwell-indicator right" id="dwellRight">
+    <div class="dwell-ring">0%</div>
+    <div class="dwell-label">下一幅 →</div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/main.js?v=4"></script>
+</body>
+</html>
