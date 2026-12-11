@@ -106,6 +106,45 @@ export const PALETTE_SWATCHES = [
   { id: "rose", label: "流光粉", hex: "#e56a9f" },
   { id: "lilac", label: "晨霧紫", hex: "#8b8ee6" },
   { id: "apricot", label: "暖曦杏", hex: "#f2a568" },
+  { id: "pearl", label: "珍珠白", hex: "#faf6ef" },
+  { id: "rainbow", label: "流彩漸層", hex: "rainbow", special: "rainbow" },
+];
+
+export const PALETTE_GROUPS = [
+  {
+    id: "sabrina",
+    label: "莎繽娜藝廊色",
+    swatches: PALETTE_SWATCHES,
+  },
+  {
+    id: "vivid",
+    label: "繽紛彩繪色",
+    swatches: [
+      { id: "white", label: "純白", hex: "#ffffff" },
+      { id: "obsidian", label: "曜石黑", hex: "#231d2b" },
+      { id: "crimson", label: "緋紅", hex: "#e63950" },
+      { id: "tangerine", label: "夕陽橘", hex: "#f77f00" },
+      { id: "sunflower", label: "向日葵黃", hex: "#ffd166" },
+      { id: "mint", label: "翡翠薄荷", hex: "#2ec4b6" },
+      { id: "cobalt", label: "鈷藍", hex: "#3a86ff" },
+      { id: "violet", label: "電光紫", hex: "#8b5cf6" },
+      { id: "magenta", label: "桃粉", hex: "#ff4d94" },
+    ],
+  },
+  {
+    id: "morandi",
+    label: "莫蘭迪粉彩",
+    swatches: [
+      { id: "mist-rose", label: "霧玫瑰", hex: "#d49aa8" },
+      { id: "cream-pink", label: "奶油粉", hex: "#f2c6d0" },
+      { id: "warm-sand", label: "暖沙杏", hex: "#e6ccb2" },
+      { id: "terracotta", label: "焦糖陶", hex: "#b87b60" },
+      { id: "sage", label: "鼠尾草綠", hex: "#84a98c" },
+      { id: "mist-blue", label: "海霧藍", hex: "#82a6b8" },
+      { id: "lavender", label: "薰衣草霧", hex: "#b8a9c9" },
+      { id: "slate", label: "石墨灰", hex: "#686270" },
+    ],
+  },
 ];
 
 export const CAMERA_PRESETS = {

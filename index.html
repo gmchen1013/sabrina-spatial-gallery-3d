@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Noto+Sans+TC:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=4" />
+  <link rel="stylesheet" href="./css/style.css?v=5" />
 
   <script type="importmap">
     {
@@ -92,8 +92,8 @@
           <button type="button" class="mini-btn mini-btn-sensor" id="webcamToggleBtn">啟動鏡頭</button>
         </div>
         <p class="sensor-desc">
-          <strong>🖐️ 張掌滑動</strong>旋轉 360° 視角 · <strong>🤏 捏合上下移</strong>縮放遠近<br/>
-          <strong>👈/👉 移至左右區停留 0.85 秒</strong>切畫 · <strong>✊ 握拳</strong>切全景 · <strong>☝️ 食指</strong>空中潑畫
+          <strong>導覽模式：</strong>🖐️ 張掌轉 360° · 🤏 捏合縮放 · 👈/👉 停留切畫 · ✊ 握拳切全景<br/>
+          <strong>潑畫模式：</strong>☝️ 比 1 畫水彩線 · 🤏 輕甩點點 · ✊→🖐️ 握拳丟出砸潑漆
         </p>
         <div class="webcam-stage">
           <canvas id="webcamPreview" width="240" height="180"></canvas>
@@ -160,7 +160,7 @@
           <button type="button" class="mini-btn" id="clearBrushBtn">清除潑畫 (C)</button>
         </div>
         <p class="sensor-desc">
-          呼應「以身體作為畫筆」核心精神：開啟後拖曳畫面（或按住 <strong>Shift</strong> 拖曳，或配合攝影機揮手）即可在 3D 空間潑灑立體光軌。
+          觸碰畫連續壓克力水彩線條，雙指旋轉視角；鏡頭模式下支援 <strong>☝️ 畫線 / 🤏 輕甩點點 / ✊→🖐️ 丟出潑漆</strong>。開啟後下方會浮出完整畫筆與 IG 風格光譜色盤。
         </p>
         <div class="swatch-row" id="swatchRow" aria-label="選擇顏料色票"></div>
         <button type="button" class="mini-btn" id="drawerBrushToggle" style="width:100%;">開啟潑畫模式</button>
@@ -190,6 +190,66 @@
     </div>
   </aside>
 
+  <!-- 懸浮畫筆創作工具列（開啟「空中潑畫筆刷」時優雅浮現，支援 IG 風格 3 組色票＋長按光譜選色） -->
+  <section class="brush-studio hidden" id="brushStudio" aria-label="空中潑畫創作工具列">
+    <!-- IG 風格 2D 全彩光譜面板（長按任一色票或點彩虹光譜鈕開啟） -->
+    <div class="spectrum-popover hidden" id="spectrumPopover" aria-label="全彩光譜選色器">
+      <div class="spectrum-teardrop" id="spectrumTeardrop" aria-hidden="true"></div>
+      <div class="spectrum-canvas-wrap" id="spectrumCanvasWrap">
+        <canvas id="spectrumCanvas" width="360" height="128"></canvas>
+        <div class="spectrum-reticle" id="spectrumReticle"></div>
+      </div>
+      <div class="spectrum-foot">
+        <span>拖曳光譜自由選色（上方淺亮 · 中央鮮明 · 下方深邃）</span>
+        <button type="button" class="spectrum-done-btn" id="spectrumCloseBtn">完成</button>
+      </div>
+    </div>
+
+    <!-- 第一排：三種筆觸 + 粗細滑桿 + 復原 / 清除 -->
+    <div class="studio-row studio-tools-row">
+      <div class="brush-type-group" role="group" aria-label="選擇筆觸類型">
+        <button type="button" class="studio-chip active" data-brush="acrylic" title="壓克力水彩筆（連續立體彩帶線條）">
+          <span>🖌️</span><span>水彩筆</span>
+        </button>
+        <button type="button" class="studio-chip" data-brush="dots" title="潑灑點點（霧光微粒與金粉）">
+          <span>✨</span><span>點點</span>
+        </button>
+        <button type="button" class="studio-chip" data-brush="splash" title="潑漆 Splash（飛射砸開與自然垂滴）">
+          <span>💥</span><span>潑漆</span>
+        </button>
+      </div>
+
+      <div class="studio-size-wrap" title="調整筆觸基準粗細">
+        <span class="size-dot-shell"><i class="size-dot" id="brushSizeDot"></i></span>
+        <input type="range" id="brushSizeSlider" min="0.4" max="2.0" step="0.05" value="1.0" aria-label="筆觸粗細" />
+      </div>
+
+      <div class="studio-actions-group">
+        <button type="button" class="studio-action-btn" id="brushUndoBtn" title="復原上一筆（快捷鍵 Z 或 Cmd+Z）">↶ 復原</button>
+        <button type="button" class="studio-action-btn danger" id="brushStudioClearBtn" title="清除全部潑畫（快捷鍵 C）">✕ 清除</button>
+      </div>
+    </div>
+
+    <!-- 第二排：IG 風格三大組可滑動色票列 + 彩虹光譜鈕 -->
+    <div class="studio-row studio-color-row">
+      <button type="button" class="spectrum-trigger-btn" id="spectrumToggleBtn" title="開啟全彩光譜選色（或長按任一色票）" aria-label="開啟光譜選色">
+        <span class="spectrum-ring"></span>
+      </button>
+
+      <button type="button" class="palette-nav-btn" id="palettePrevBtn" aria-label="上一組色票">‹</button>
+      <div class="studio-swatch-viewport" id="studioSwatchViewport">
+        <div class="studio-swatch-row" id="studioSwatchRow" aria-label="顏料色票（長按進入光譜選色）"></div>
+      </div>
+      <button type="button" class="palette-nav-btn" id="paletteNextBtn" aria-label="下一組色票">›</button>
+    </div>
+
+    <!-- 第三排：IG 風格三組分頁圓點與提示 -->
+    <div class="studio-pager-row">
+      <div class="palette-pager-dots" id="palettePagerDots" aria-label="切換色票分組"></div>
+      <span class="palette-group-label" id="paletteGroupLabel">莎繽娜藝廊色 · 長按色票開光譜 · 手機雙指可轉視角</span>
+    </div>
+  </section>
+
   <!-- 底部：視角預設與 6 件核心畫作快捷導覽列 -->
   <nav class="hud-dock" aria-label="視角與畫作導覽">
     <div class="dock-bar" id="dockBar">
@@ -201,12 +261,18 @@
       <!-- 6 幅畫作按鈕由 JS 自動注入 -->
     </div>
     <div class="dock-hint">
-      拖曳旋轉視角 · 滾輪縮放 · 點擊畫作聚焦 · 按住 Shift 空中潑畫 · C 清除潑畫 · 鍵盤 1–6 / ← → / L 切換燈光
+      拖曳旋轉視角 · 滾輪縮放 · 點擊畫作聚焦 · 按 B 空中創作 · Z 復原 · C 清除潑畫 · 1–6 / ← → / L 切換燈光
     </div>
   </nav>
 
   <!-- 互動輔助提示層 -->
   <div class="hover-tag" id="hoverTag"></div>
+
+  <!-- 空中手勢光環游標（開啟鏡頭＋潑畫模式時跟隨指尖／手掌浮動） -->
+  <div class="air-cursor hidden" id="airCursor" aria-hidden="true">
+    <div class="air-cursor-ring" id="airCursorRing"></div>
+    <div class="air-cursor-label" id="airCursorLabel"></div>
+  </div>
 
   <div class="dwell-indicator left" id="dwellLeft">
     <div class="dwell-ring">0%</div>
@@ -219,6 +285,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=4"></script>
+  <script type="module" src="./js/main.js?v=5"></script>
 </body>
 </html>

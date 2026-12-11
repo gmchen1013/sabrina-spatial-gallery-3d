@@ -28,6 +28,8 @@ export class SpatialSensorHub {
   constructor(callbacks = {}) {
     this.onGestureNav = callbacks.onGestureNav || (() => {});
     this.onGestureOverviewToggle = callbacks.onGestureOverviewToggle || (() => {});
+    this.onAirDots = callbacks.onAirDots || (() => {});
+    this.onAirSplash = callbacks.onAirSplash || (() => {});
     this.onToast = callbacks.onToast || (() => {});
     this.onWebcamStateChange = callbacks.onWebcamStateChange || (() => {});
 
@@ -49,6 +51,14 @@ export class SpatialSensorHub {
       orbitVelY: 0,
       zoomVel: 0,           // smooth zoom velocity driven by pinch drag
 
+      // Sabrina 3-gesture Air Painting telemetry (active when paintingMode === true)
+      paintingMode: false,
+      paintState: "idle",   // 'idle' | 'line' | 'dots' | 'charge' | 'splash'
+      paintLabel: "",
+      airCursorX: 0.5,
+      airCursorY: 0.5,
+      chargeLevel: 0,       // 0..1 fist charge progress for splash throw
+
       dwellSide: null,      // 'left' | 'right' | 'fist' | null
       dwellProgress: 0,     // 0 .. 1
 
@@ -69,6 +79,7 @@ export class SpatialSensorHub {
     };
 
     this.sensitivity = 1.0;
+    this.paintingMode = false;
 
     // Webcam + MediaPipe HandLandmarker internals
     this.webcamActive = false;
@@ -92,6 +103,15 @@ export class SpatialSensorHub {
     this.smoothTipX = 0.5;
     this.smoothTipY = 0.5;
     this.smoothEnergy = 0;
+
+    // Sabrina Painting Choreography state
+    this.fistArmedUntil = 0;
+    this.fistStartTime = 0;
+    this.fistArmedPalmSize = 0;
+    this.splashCooldownUntil = 0;
+    this.splashFlashUntil = 0;
+    this.dotsCooldownUntil = 0;
+    this.dotsFlashUntil = 0;
 
     this.dwellType = null;      // 'left' | 'right' | 'fist' | null
     this.dwellStart = 0;
@@ -131,6 +151,22 @@ export class SpatialSensorHub {
 
   setSensitivity(val) {
     this.sensitivity = Math.max(0.4, Math.min(2.2, Number(val) || 1.0));
+  }
+
+  setPaintingMode(on) {
+    this.paintingMode = Boolean(on);
+    this.state.paintingMode = this.paintingMode;
+    this.fistArmedUntil = 0;
+    this.fistStartTime = 0;
+    this.state.paintState = "idle";
+    this.state.paintLabel = "";
+    this.state.chargeLevel = 0;
+    this._resetDwell();
+    if (this.paintingMode) {
+      this.state.orbitVelX = 0;
+      this.state.orbitVelY = 0;
+      this.state.zoomVel = 0;
+    }
   }
 
   // =========================================================================
@@ -251,7 +287,7 @@ export class SpatialSensorHub {
     if (!silent) this.onToast("已關閉攝影機手勢感測");
   }
 
-  _classifyHand(lm) {
+  _analyzeHand(lm) {
     const wrist = lm[0];
     const palmSize = Math.max(0.05, dist2D(wrist, lm[9]));
 
@@ -261,26 +297,29 @@ export class SpatialSensorHub {
     const ringUp = dist2D(lm[16], wrist) > dist2D(lm[14], wrist) * 1.12;
     const pinkyUp = dist2D(lm[20], wrist) > dist2D(lm[18], wrist) * 1.10;
     const extendedCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
-
     const pinchRatio = dist2D(lm[4], lm[8]) / palmSize;
 
-    // 1. Pinch (thumb + index touching, at least middle or ring extended so it won't clash with fist)
+    let gesture = "palm";
     if (pinchRatio < 0.44 && (middleUp || ringUp)) {
-      return "pinch";
+      gesture = "pinch";
+    } else if (extendedCount === 0) {
+      gesture = "fist";
+    } else if (indexUp && !middleUp && !ringUp && !pinkyUp) {
+      gesture = "point";
+    } else if (extendedCount >= 3) {
+      gesture = "palm";
     }
-    // 2. Closed Fist (all 4 fingers folded)
-    if (extendedCount === 0) {
-      return "fist";
-    }
-    // 3. Single Index Finger Point (precision 3D air-brush)
-    if (indexUp && !middleUp && !ringUp && !pinkyUp) {
-      return "point";
-    }
-    // 4. Open Palm (3-4 fingers extended)
-    if (extendedCount >= 3) {
-      return "palm";
-    }
-    return "palm";
+
+    return {
+      gesture,
+      palmSize,
+      indexUp,
+      middleUp,
+      ringUp,
+      pinkyUp,
+      extendedCount,
+      pinchRatio,
+    };
   }
 
   _updateWebcam(now) {
@@ -290,6 +329,8 @@ export class SpatialSensorHub {
       this.state.zoomVel *= 0.85;
       this.smoothEnergy *= 0.88;
       this.state.motionEnergy = this.smoothEnergy;
+      this.state.paintState = "idle";
+      this.state.chargeLevel = 0;
       return;
     }
 
@@ -331,8 +372,10 @@ export class SpatialSensorHub {
         const alpha = Math.min(0.46, 0.18 + step * 2.2);
         this.smoothPalmX += (rawPalmX - this.smoothPalmX) * alpha;
         this.smoothPalmY += (rawPalmY - this.smoothPalmY) * alpha;
-        this.smoothTipX += (rawTipX - this.smoothTipX) * 0.38;
-        this.smoothTipY += (rawTipY - this.smoothTipY) * 0.38;
+        const tipStep = Math.hypot(rawTipX - this.smoothTipX, rawTipY - this.smoothTipY);
+        const tipAlpha = Math.min(0.55, 0.28 + tipStep * 2.0);
+        this.smoothTipX += (rawTipX - this.smoothTipX) * tipAlpha;
+        this.smoothTipY += (rawTipY - this.smoothTipY) * tipAlpha;
         this.smoothPinchY += (rawPinchY - this.smoothPinchY) * 0.32;
       }
 
@@ -352,81 +395,201 @@ export class SpatialSensorHub {
       this.state.indexTipX = this.smoothTipX;
       this.state.indexTipY = this.smoothTipY;
 
-      const gesture = this._classifyHand(lm);
+      const info = this._analyzeHand(lm);
+      const { gesture, palmSize, extendedCount, pinchRatio } = info;
 
-      // Determine edge dwell zone (works even when holding hand completely still!)
-      const edgeSide =
-        gesture === "palm"
-          ? this.smoothPalmX < 0.24
-            ? "left"
-            : this.smoothPalmX > 0.76
-              ? "right"
-              : null
-          : null;
-
-      if (gesture === "pinch") {
-        // Pinch + vertical drag smoothly zooms in/out
-        if (!this.wasPinching) {
-          this.prevPinchY = this.smoothPinchY;
-          this.wasPinching = true;
-        }
-        const pdy = this.smoothPinchY - this.prevPinchY;
-        this.prevPinchY = this.smoothPinchY;
-        const deadDy = Math.abs(pdy) < 0.002 ? 0 : pdy;
-        this.state.zoomVel += (deadDy * 24 * this.sensitivity - this.state.zoomVel) * 0.32;
-        this.state.orbitVelX *= 0.82;
-        this.state.orbitVelY *= 0.82;
-        this.state.handGesture = "pinch";
-        this.state.handGestureLabel = "🤏 捏合上下拖曳縮放";
-        this._resetDwell();
-      } else {
+      // =====================================================================
+      // MODE A: Sabrina 3-Gesture Air Painting Mode (Zero camera-orbit clash!)
+      //   1. ☝️ 比 1         -> Continuous Acrylic-Watercolor Line
+      //   2. 🤏 收指輕甩     -> Splatter Dots Burst
+      //   3. ✊ → 🖐️ 丟開   -> Explosive Acrylic Splash + Gravity Drips
+      // =====================================================================
+      if (this.paintingMode) {
+        this.state.orbitVelX = 0;
+        this.state.orbitVelY = 0;
+        this.state.zoomVel = 0;
         this.wasPinching = false;
-        this.state.zoomVel *= 0.82;
+        this._resetDwell();
 
-        if (gesture === "fist") {
-          this.state.orbitVelX *= 0.8;
-          this.state.orbitVelY *= 0.8;
+        const isFist = extendedCount === 0;
+        const isPoint = gesture === "point";
+        const isOpenBurst = extendedCount >= 3;
+        const isGathered = !isPoint && (gesture === "pinch" || pinchRatio < 0.62 || extendedCount <= 2);
+
+        if (isFist) {
+          // Arm splash charge!
+          if (this.fistStartTime === 0) {
+            this.fistStartTime = now;
+            this.fistArmedPalmSize = palmSize;
+          } else {
+            this.fistArmedPalmSize = Math.min(this.fistArmedPalmSize, palmSize);
+          }
+          this.fistArmedUntil = now + 620;
+          const charge = Math.min(1, (now - this.fistStartTime) / 240);
+          this.state.chargeLevel = charge;
           this.state.handGesture = "fist";
-          this._advanceDwell("fist", DWELL_MS, now, () => {
-            this.onGestureOverviewToggle();
+          this.state.paintState = "charge";
+          this.state.airCursorX = this.smoothPalmX;
+          this.state.airCursorY = this.smoothPalmY;
+          this.state.paintLabel = "✊ 蓄力中…朝鏡頭張掌丟出砸潑漆！";
+          this.state.handGestureLabel = "✊ 蓄力中 → 張掌丟出潑漆";
+        } else if (now < this.fistArmedUntil && now >= this.splashCooldownUntil && isOpenBurst) {
+          // ✊ → 🖐️ THROW DETECTED! Fire explosive splash impact!
+          const scaleGain = Math.max(0, (palmSize - this.fistArmedPalmSize) / Math.max(0.05, this.fistArmedPalmSize));
+          const power = Math.min(1.5, 0.85 + scaleGain * 2.4 + speed * 14 * this.sensitivity);
+          this.fistArmedUntil = 0;
+          this.fistStartTime = 0;
+          this.splashCooldownUntil = now + 520;
+          this.splashFlashUntil = now + 480;
+
+          this.state.chargeLevel = 0;
+          this.state.handGesture = "palm";
+          this.state.paintState = "splash";
+          this.state.airCursorX = this.smoothPalmX;
+          this.state.airCursorY = this.smoothPalmY;
+          this.state.paintLabel = "💥 Splash！潑墨砸開";
+          this.state.handGestureLabel = "💥 潑漆 Splash！";
+
+          this.onAirSplash({
+            x: this.smoothPalmX,
+            y: this.smoothPalmY,
+            vx: dx * 18,
+            vy: -dy * 18,
+            power,
           });
-          this.state.handGestureLabel = `✊ 握拳切換全景 ${Math.round(this.state.dwellProgress * 100)}%`;
-        } else if (edgeSide) {
-          this.state.orbitVelX *= 0.8;
-          this.state.orbitVelY *= 0.8;
-          this.state.handGesture = edgeSide === "left" ? "dwell_left" : "dwell_right";
-          this._advanceDwell(edgeSide, DWELL_MS, now, () => {
-            this.onGestureNav(edgeSide === "left" ? "prev" : "next");
-          });
-          this.state.handGestureLabel =
-            edgeSide === "left"
-              ? `👈 上一幅 ${Math.round(this.state.dwellProgress * 100)}%`
-              : `👉 下一幅 ${Math.round(this.state.dwellProgress * 100)}%`;
-        } else if (gesture === "point") {
+        } else if (isPoint) {
+          // ☝️ Index finger pointing -> continuous precision acrylic-watercolor ribbon!
+          this.fistStartTime = 0;
+          this.state.chargeLevel = 0;
+          this.state.handGesture = "point";
+          this.state.paintState = "line";
+          this.state.airCursorX = this.smoothTipX;
+          this.state.airCursorY = this.smoothTipY;
+          this.state.paintLabel = "☝️ 壓克力水彩畫線中";
+          this.state.handGestureLabel = "☝️ 比 1 畫水彩線條";
+        } else {
+          // Not fist, not firing splash, not pointing
+          this.fistStartTime = 0;
+          this.state.chargeLevel = 0;
+          this.state.airCursorX = this.smoothPalmX;
+          this.state.airCursorY = this.smoothPalmY;
+
+          // 🤏 Gathered wrist-flick (or brisk open-hand flick) -> splatter dots!
+          const flickThresh = (isGathered ? 0.014 : 0.032) / this.sensitivity;
+          if (speed > flickThresh && now >= this.dotsCooldownUntil && now >= this.splashCooldownUntil - 240) {
+            this.dotsCooldownUntil = now + 105;
+            this.dotsFlashUntil = now + 280;
+            this.onAirDots({
+              x: isGathered ? this.smoothTipX : this.smoothPalmX,
+              y: isGathered ? this.smoothTipY : this.smoothPalmY,
+              vx: dx * 22,
+              vy: -dy * 22,
+              energy: Math.min(1.2, 0.45 + speed * 22 * this.sensitivity),
+            });
+          }
+
+          if (now < this.splashFlashUntil) {
+            this.state.paintState = "splash";
+            this.state.paintLabel = "💥 Splash！潑墨砸開";
+            this.state.handGestureLabel = "💥 潑漆 Splash！";
+          } else if (now < this.dotsFlashUntil) {
+            this.state.paintState = "dots";
+            this.state.paintLabel = "✨ 輕甩潑灑點點";
+            this.state.handGestureLabel = "✨ 輕甩潑灑點點";
+          } else {
+            this.state.paintState = "idle";
+            this.state.handGesture = gesture;
+            this.state.paintLabel = "☝️ 比1畫線 · 🤏 輕甩點點 · ✊→🖐️ 丟出潑漆";
+            this.state.handGestureLabel = "🎨 空中創作待命（比1 / 輕甩 / 握拳丟出）";
+          }
+        }
+      } else {
+        // ===================================================================
+        // MODE B: Gallery Navigation Mode (v2 360° Orbit / Pinch Zoom / Nav)
+        // ===================================================================
+        this.state.paintState = "idle";
+        this.state.paintLabel = "";
+        this.state.chargeLevel = 0;
+
+        // Determine edge dwell zone (works even when holding hand completely still!)
+        const edgeSide =
+          gesture === "palm"
+            ? this.smoothPalmX < 0.24
+              ? "left"
+              : this.smoothPalmX > 0.76
+                ? "right"
+                : null
+            : null;
+
+        if (gesture === "pinch") {
+          // Pinch + vertical drag smoothly zooms in/out
+          if (!this.wasPinching) {
+            this.prevPinchY = this.smoothPinchY;
+            this.wasPinching = true;
+          }
+          const pdy = this.smoothPinchY - this.prevPinchY;
+          this.prevPinchY = this.smoothPinchY;
+          const deadDy = Math.abs(pdy) < 0.002 ? 0 : pdy;
+          this.state.zoomVel += (deadDy * 24 * this.sensitivity - this.state.zoomVel) * 0.32;
           this.state.orbitVelX *= 0.82;
           this.state.orbitVelY *= 0.82;
-          this.state.handGesture = "point";
-          this.state.handGestureLabel = "☝️ 食指空中畫筆";
+          this.state.handGesture = "pinch";
+          this.state.handGestureLabel = "🤏 捏合上下拖曳縮放";
           this._resetDwell();
         } else {
-          // Open palm in central area: direct 1:1 silky air-drag orbit!
-          const deadDx = Math.abs(dx) < 0.0018 ? 0 : dx;
-          const deadDy = Math.abs(dy) < 0.0018 ? 0 : dy;
-          const targetVx = -deadDx * 5.2 * this.sensitivity;
-          const targetVy = -deadDy * 2.8 * this.sensitivity;
-          this.state.orbitVelX += (targetVx - this.state.orbitVelX) * 0.35;
-          this.state.orbitVelY += (targetVy - this.state.orbitVelY) * 0.35;
-          this.state.handGesture = "palm";
-          this.state.handGestureLabel = "🖐️ 張掌滑動旋轉視角";
-          this._resetDwell();
+          this.wasPinching = false;
+          this.state.zoomVel *= 0.82;
+
+          if (gesture === "fist") {
+            this.state.orbitVelX *= 0.8;
+            this.state.orbitVelY *= 0.8;
+            this.state.handGesture = "fist";
+            this._advanceDwell("fist", DWELL_MS, now, () => {
+              this.onGestureOverviewToggle();
+            });
+            this.state.handGestureLabel = `✊ 握拳切換全景 ${Math.round(this.state.dwellProgress * 100)}%`;
+          } else if (edgeSide) {
+            this.state.orbitVelX *= 0.8;
+            this.state.orbitVelY *= 0.8;
+            this.state.handGesture = edgeSide === "left" ? "dwell_left" : "dwell_right";
+            this._advanceDwell(edgeSide, DWELL_MS, now, () => {
+              this.onGestureNav(edgeSide === "left" ? "prev" : "next");
+            });
+            this.state.handGestureLabel =
+              edgeSide === "left"
+                ? `👈 上一幅 ${Math.round(this.state.dwellProgress * 100)}%`
+                : `👉 下一幅 ${Math.round(this.state.dwellProgress * 100)}%`;
+          } else if (gesture === "point") {
+            this.state.orbitVelX *= 0.82;
+            this.state.orbitVelY *= 0.82;
+            this.state.handGesture = "point";
+            this.state.handGestureLabel = "☝️ 開啟潑畫模式即可空中畫線";
+            this._resetDwell();
+          } else {
+            // Open palm in central area: direct 1:1 silky air-drag orbit!
+            const deadDx = Math.abs(dx) < 0.0018 ? 0 : dx;
+            const deadDy = Math.abs(dy) < 0.0018 ? 0 : dy;
+            const targetVx = -deadDx * 5.2 * this.sensitivity;
+            const targetVy = -deadDy * 2.8 * this.sensitivity;
+            this.state.orbitVelX += (targetVx - this.state.orbitVelX) * 0.35;
+            this.state.orbitVelY += (targetVy - this.state.orbitVelY) * 0.35;
+            this.state.handGesture = "palm";
+            this.state.handGestureLabel = "🖐️ 張掌滑動旋轉視角";
+            this._resetDwell();
+          }
         }
       }
     } else {
       // No hand in frame -> glide gracefully to stop without snapping back
       this.hasPrevPalm = false;
       this.wasPinching = false;
+      this.fistStartTime = 0;
+      this.fistArmedUntil = 0;
       this.state.handActive = false;
       this.state.handGesture = "idle";
+      this.state.paintState = "idle";
+      this.state.paintLabel = "";
+      this.state.chargeLevel = 0;
       this.state.handGestureLabel = "請舉起單手對準鏡頭";
       this.state.orbitVelX *= 0.86;
       this.state.orbitVelY *= 0.86;
@@ -484,25 +647,27 @@ export class SpatialSensorHub {
     ctx.fillStyle = "rgba(21, 18, 25, 0.34)";
     ctx.fillRect(0, 0, pw, ph);
 
-    // Highlight active Left/Right edge switching zones
-    const leftHighlight = this.state.dwellSide === "left";
-    const rightHighlight = this.state.dwellSide === "right";
+    // Highlight active Left/Right edge switching zones (Gallery Navigation Mode only)
+    if (!this.paintingMode) {
+      const leftHighlight = this.state.dwellSide === "left";
+      const rightHighlight = this.state.dwellSide === "right";
 
-    ctx.fillStyle = leftHighlight ? "rgba(197, 155, 95, 0.22)" : "rgba(197, 155, 95, 0.05)";
-    ctx.fillRect(0, 0, pw * 0.24, ph);
-    ctx.fillStyle = rightHighlight ? "rgba(197, 155, 95, 0.22)" : "rgba(197, 155, 95, 0.05)";
-    ctx.fillRect(pw * 0.76, 0, pw * 0.24, ph);
+      ctx.fillStyle = leftHighlight ? "rgba(197, 155, 95, 0.22)" : "rgba(197, 155, 95, 0.05)";
+      ctx.fillRect(0, 0, pw * 0.24, ph);
+      ctx.fillStyle = rightHighlight ? "rgba(197, 155, 95, 0.22)" : "rgba(197, 155, 95, 0.05)";
+      ctx.fillRect(pw * 0.76, 0, pw * 0.24, ph);
 
-    ctx.strokeStyle = "rgba(197, 155, 95, 0.38)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    ctx.moveTo(pw * 0.24, 0);
-    ctx.lineTo(pw * 0.24, ph);
-    ctx.moveTo(pw * 0.76, 0);
-    ctx.lineTo(pw * 0.76, ph);
-    ctx.stroke();
-    ctx.setLineDash([]);
+      ctx.strokeStyle = "rgba(197, 155, 95, 0.38)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pw * 0.24, 0);
+      ctx.lineTo(pw * 0.24, ph);
+      ctx.moveTo(pw * 0.76, 0);
+      ctx.lineTo(pw * 0.76, ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     // Draw real 21-point golden hand skeleton!
     if (lm) {

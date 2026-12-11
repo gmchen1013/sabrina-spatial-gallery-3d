@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, CAMERA_PRESETS } from "./artworks.js";
-import { SpatialSensorHub } from "./sensors.js?v=2";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=5";
+import { SpatialSensorHub } from "./sensors.js?v=5";
+import { AirBrushEngine } from "./brushEngine.js?v=5";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -132,7 +133,11 @@ class SabrinaSpatialGallery {
     this.themeLerp = 0; // 0 = stage, 1 = gallery
     this.autoOrbit = true;
     this.brushMode = false;
+    this.brushType = "acrylic"; // 'acrylic' | 'dots' | 'splash'
+    this.brushSize = 1.0;       // 0.4 .. 2.0
     this.activeSwatch = PALETTE_SWATCHES[0].hex;
+    this.paletteGroupIdx = 0;
+    this.spectrumOpen = false;
     this.focusedArtworkIdx = -1;
     this.hoveredArtworkIdx = -1;
 
@@ -147,10 +152,13 @@ class SabrinaSpatialGallery {
     this.artworkEntries = [];
     this.interactiveMeshes = [];
     this.ribbons = [];
-    this.paintNodes = [];
-    this.maxPaintNodes = 420;
-    this.lastWebcamPaintTime = 0;
     this.isPointerPainting = false;
+    this.isHandLineDrawing = false;
+    this.lastDotPaintTime = 0;
+    this.lastPointerNDC = new THREE.Vector2();
+    this.activePointers = new Map();
+    this.paintingPointerId = null;
+    this.touchOrbitOverride = false;
 
     this.raycaster = new THREE.Raycaster();
     this.pointerNDC = new THREE.Vector2(99, 99);
@@ -169,6 +177,7 @@ class SabrinaSpatialGallery {
     this._buildArtworksRing();
     this._buildCenterDanceSculpture();
     this._buildShimmerParticles();
+    this.brushEngine = new AirBrushEngine(this.scene, this.camera, () => this._syncPaintClearUI());
     this._initSensors();
     this._initUI();
     this._initEvents();
@@ -712,115 +721,99 @@ class SabrinaSpatialGallery {
   }
 
   // ==========================================================================
-  // 3D Air-Brush Pigment Trails ("以身體作為畫筆 · 隔空潑畫")
+  // 3D Multi-Brush Painting, IG-Style Color Studio, Undo & Clear
   // ==========================================================================
-  _spawnPigmentAtNDC(ndcX, ndcY, energy = 0.6) {
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
-
-    const depth = 3.4 + (Math.random() - 0.5) * 0.6;
-    const point = new THREE.Vector3();
-    ray.ray.at(depth, point);
-    point.y = Math.max(0.35, Math.min(4.8, point.y));
-
-    const baseColor = new THREE.Color(this.activeSwatch);
-    const goldColor = new THREE.Color(0xe6c387);
-    const isGoldFleck = Math.random() < 0.25;
-    const col = isGoldFleck ? goldColor : baseColor.clone().offsetHSL((Math.random() - 0.5) * 0.04, 0.05, (Math.random() - 0.5) * 0.08);
-
-    const radius = (0.025 + Math.random() * 0.055) * (0.75 + energy * 0.85);
-    const geo = new THREE.SphereGeometry(radius, 10, 10);
-    const mat = new THREE.MeshStandardMaterial({
-      color: col,
-      emissive: col,
-      emissiveIntensity: 0.72,
-      roughness: 0.2,
-      metalness: isGoldFleck ? 0.85 : 0.25,
-      transparent: true,
-      opacity: 0.92,
-    });
-
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.copy(point);
-    // Elongate slightly like a splashed paint droplet
-    mesh.scale.set(1.25, 0.78, 1.0);
-    mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-    this.scene.add(mesh);
-
-    this.paintNodes.push({
-      mesh,
-      vel: new THREE.Vector3(
-        (Math.random() - 0.5) * 0.14,
-        0.04 + Math.random() * 0.09,
-        (Math.random() - 0.5) * 0.14
-      ),
-      age: 0,
-      maxAge: 14 + Math.random() * 10,
-      clearing: false,
-      clearProgress: 0,
-      clearStartOpacity: 0.92,
-    });
-
-    // Cap pool cleanly
-    while (this.paintNodes.length > this.maxPaintNodes) {
-      const oldest = this.paintNodes.shift();
-      this.scene.remove(oldest.mesh);
-      oldest.mesh.geometry.dispose();
-      oldest.mesh.material.dispose();
-    }
-
-    this._syncPaintClearUI();
-  }
-
-  _updatePaintNodes(dt) {
-    let removedActive = false;
-    for (let i = this.paintNodes.length - 1; i >= 0; i--) {
-      const n = this.paintNodes[i];
-
-      if (n.clearing) {
-        n.clearProgress += dt * 3.4;
-        const k = Math.max(0, 1 - n.clearProgress);
-        n.mesh.material.opacity = n.clearStartOpacity * k;
-        n.mesh.scale.multiplyScalar(Math.max(0.75, 1 - dt * 4.5));
-        n.mesh.position.y += dt * 0.28;
-        if (n.clearProgress >= 1) {
-          this.scene.remove(n.mesh);
-          n.mesh.geometry.dispose();
-          n.mesh.material.dispose();
-          this.paintNodes.splice(i, 1);
-        }
-        continue;
-      }
-
-      n.age += dt;
-      n.mesh.position.addScaledVector(n.vel, dt);
-      n.vel.multiplyScalar(0.985);
-      n.mesh.rotation.y += dt * 0.5;
-
-      if (n.age > n.maxAge * 0.7) {
-        const fade = 1 - (n.age - n.maxAge * 0.7) / (n.maxAge * 0.3);
-        n.mesh.material.opacity = Math.max(0, fade * 0.92);
-      }
-
-      if (n.age >= n.maxAge) {
-        this.scene.remove(n.mesh);
-        n.mesh.geometry.dispose();
-        n.mesh.material.dispose();
-        this.paintNodes.splice(i, 1);
-        removedActive = true;
-      }
-    }
-    if (removedActive) {
-      this._syncPaintClearUI();
-    }
-  }
-
   _getActivePaintCount() {
-    let count = 0;
-    for (let i = 0; i < this.paintNodes.length; i++) {
-      if (!this.paintNodes[i].clearing) count++;
+    return this.brushEngine ? this.brushEngine.getActiveStrokeCount() : 0;
+  }
+
+  _syncControlsForBrushMode() {
+    if (!this.controls) return;
+    if (!this.brushMode) {
+      this.controls.enabled = true;
+      this.controls.mouseButtons = {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.PAN,
+      };
+      this.controls.touches = {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_ROTATE,
+      };
+    } else if (this.touchOrbitOverride) {
+      // Mobile 2-finger rotate/pinch-zoom seamlessly while Brush Mode stays ON!
+      this.controls.enabled = true;
+      this.controls.touches = {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_ROTATE,
+      };
+    } else {
+      // Desktop: Left-drag paints, wheel zooms, right-drag orbits!
+      // Mobile: 1-finger paints (controls disabled during single touch)
+      this.controls.enabled = true;
+      this.controls.mouseButtons = {
+        LEFT: null,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.ROTATE,
+      };
+      this.controls.touches = {
+        ONE: null,
+        TWO: THREE.TOUCH.DOLLY_ROTATE,
+      };
     }
-    return count;
+  }
+
+  setBrushType(type) {
+    if (!["acrylic", "dots", "splash"].includes(type)) return;
+    this.brushType = type;
+    document.querySelectorAll("[data-brush]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.brush === type);
+    });
+    const labels = {
+      acrylic: "🖌️ 壓克力水彩筆：滑動繪製連續立體彩帶線條",
+      dots: "✨ 潑灑點點：輕點或滑動灑出霧光顏料與金粉",
+      splash: "💥 潑漆 Splash：點擊或輕甩畫面，體驗飛射砸開＋自然垂滴",
+    };
+    this.showToast(labels[type]);
+  }
+
+  setBrushSize(val) {
+    this.brushSize = THREE.MathUtils.clamp(Number(val) || 1.0, 0.4, 2.0);
+    const dot = document.getElementById("brushSizeDot");
+    if (dot) {
+      const px = Math.round(5 + this.brushSize * 7.5);
+      dot.style.width = `${px}px`;
+      dot.style.height = `${px}px`;
+    }
+  }
+
+  setActiveColor(hex, customFromSpectrum = false) {
+    this.activeSwatch = hex;
+
+    // Update size dot preview color
+    const dot = document.getElementById("brushSizeDot");
+    if (dot) {
+      if (hex === "rainbow") {
+        dot.style.background = "conic-gradient(#8a3d58, #e56a9f, #f2a568, #d6ad6e, #8b8ee6, #8a3d58)";
+      } else {
+        dot.style.background = hex;
+      }
+    }
+
+    // Highlight matching swatches in both studio & left drawer
+    document.querySelectorAll(".studio-swatch, .swatch-btn").forEach((el) => {
+      el.classList.toggle("active", !customFromSpectrum && el.dataset.hex === hex);
+    });
+
+    // Update spectrum button center ring color when custom color selected
+    const specBtn = document.getElementById("spectrumToggleBtn");
+    if (specBtn) {
+      specBtn.classList.toggle("active", customFromSpectrum || this.spectrumOpen);
+      const ring = specBtn.querySelector(".spectrum-ring");
+      if (ring && hex !== "rainbow") {
+        ring.style.background = hex;
+      }
+    }
   }
 
   _syncPaintClearUI() {
@@ -828,6 +821,8 @@ class SabrinaSpatialGallery {
     const headerBtn = document.getElementById("headerClearBrushBtn");
     const countEl = document.getElementById("headerPaintCount");
     const drawerBtn = document.getElementById("clearBrushBtn");
+    const undoBtn = document.getElementById("brushUndoBtn");
+    const studioClearBtn = document.getElementById("brushStudioClearBtn");
 
     if (headerBtn) {
       const shouldShow = this.brushMode || activeCount > 0;
@@ -841,25 +836,270 @@ class SabrinaSpatialGallery {
     if (drawerBtn) {
       drawerBtn.textContent = activeCount > 0 ? `清除潑畫 (${activeCount})` : "清除潑畫 (C)";
     }
+    if (undoBtn) {
+      undoBtn.disabled = activeCount === 0;
+    }
+    if (studioClearBtn) {
+      studioClearBtn.disabled = activeCount === 0;
+    }
+  }
+
+  undoLastStroke() {
+    const ok = this.brushEngine.undo();
+    if (ok) {
+      this.showToast("↶ 已復原上一筆");
+    } else {
+      this.showToast("目前沒有可復原的筆觸");
+    }
   }
 
   clearPaintTrails() {
-    let cleared = 0;
-    for (let i = 0; i < this.paintNodes.length; i++) {
-      const n = this.paintNodes[i];
-      if (!n.clearing) {
-        n.clearing = true;
-        n.clearProgress = 0;
-        n.clearStartOpacity = n.mesh.material.opacity;
-        cleared++;
-      }
-    }
-    this._syncPaintClearUI();
+    const cleared = this.brushEngine.clearAll();
     if (cleared > 0) {
-      this.showToast("✨ 已清除空中潑畫光軌");
+      this.showToast("✨ 已清除全部空中潑畫");
     } else {
-      this.showToast("目前空中沒有潑畫光軌");
+      this.showToast("目前空中沒有潑畫筆觸");
     }
+  }
+
+  // ==========================================================================
+  // IG-Style Floating Brush Studio + 3-Group Swipeable Swatches + 2D Spectrum
+  // ==========================================================================
+  _initBrushStudioUI() {
+    // 1. Brush type buttons
+    document.querySelectorAll("[data-brush]").forEach((btn) => {
+      btn.addEventListener("click", () => this.setBrushType(btn.dataset.brush));
+    });
+
+    // 2. Brush size slider
+    const sizeSlider = document.getElementById("brushSizeSlider");
+    if (sizeSlider) {
+      sizeSlider.addEventListener("input", (e) => this.setBrushSize(e.target.value));
+      this.setBrushSize(sizeSlider.value);
+    }
+
+    // 3. Undo & Clear buttons
+    const undoBtn = document.getElementById("brushUndoBtn");
+    if (undoBtn) undoBtn.addEventListener("click", () => this.undoLastStroke());
+    const studioClearBtn = document.getElementById("brushStudioClearBtn");
+    if (studioClearBtn) studioClearBtn.addEventListener("click", () => this.clearPaintTrails());
+
+    // 4. IG-Style 2D Color Spectrum Canvas (Horizontal Hue x Vertical White->Vivid->Black)
+    const popover = document.getElementById("spectrumPopover");
+    const specToggleBtn = document.getElementById("spectrumToggleBtn");
+    const specCloseBtn = document.getElementById("spectrumCloseBtn");
+    const specWrap = document.getElementById("spectrumCanvasWrap");
+    const specCanvas = document.getElementById("spectrumCanvas");
+    const specReticle = document.getElementById("spectrumReticle");
+    const specTeardrop = document.getElementById("spectrumTeardrop");
+
+    const drawSpectrumCanvas = () => {
+      if (!specCanvas) return;
+      const ctx = specCanvas.getContext("2d");
+      const w = specCanvas.width;
+      const h = specCanvas.height;
+
+      // Horizontal 360-degree hue rainbow
+      const hueGrad = ctx.createLinearGradient(0, 0, w, 0);
+      hueGrad.addColorStop(0.0, "#ff2a55");
+      hueGrad.addColorStop(0.16, "#ff9500");
+      hueGrad.addColorStop(0.32, "#ffe033");
+      hueGrad.addColorStop(0.48, "#2ed573");
+      hueGrad.addColorStop(0.64, "#1e90ff");
+      hueGrad.addColorStop(0.8, "#8b5cf6");
+      hueGrad.addColorStop(0.92, "#ff4da6");
+      hueGrad.addColorStop(1.0, "#ff2a55");
+      ctx.fillStyle = hueGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Vertical overlay: Top pure white -> middle vivid -> bottom deep black (exact IG feel)
+      const lightGrad = ctx.createLinearGradient(0, 0, 0, h);
+      lightGrad.addColorStop(0.0, "rgba(255,255,255,0.98)");
+      lightGrad.addColorStop(0.44, "rgba(255,255,255,0)");
+      lightGrad.addColorStop(0.56, "rgba(0,0,0,0)");
+      lightGrad.addColorStop(1.0, "rgba(0,0,0,0.96)");
+      ctx.fillStyle = lightGrad;
+      ctx.fillRect(0, 0, w, h);
+    };
+    drawSpectrumCanvas();
+
+    const sampleSpectrumAtClient = (clientX, clientY) => {
+      if (!specWrap || !specCanvas) return null;
+      const rect = specWrap.getBoundingClientRect();
+      const u = THREE.MathUtils.clamp((clientX - rect.left) / rect.width, 0.002, 0.998);
+      const v = THREE.MathUtils.clamp((clientY - rect.top) / rect.height, 0.002, 0.998);
+
+      const ctx = specCanvas.getContext("2d");
+      const px = Math.min(specCanvas.width - 1, Math.max(0, Math.floor(u * specCanvas.width)));
+      const py = Math.min(specCanvas.height - 1, Math.max(0, Math.floor(v * specCanvas.height)));
+      const data = ctx.getImageData(px, py, 1, 1).data;
+      const hex =
+        "#" +
+        [data[0], data[1], data[2]]
+          .map((n) => n.toString(16).padStart(2, "0"))
+          .join("");
+
+      if (specReticle) {
+        specReticle.style.left = `${u * 100}%`;
+        specReticle.style.top = `${v * 100}%`;
+        specReticle.style.background = hex;
+      }
+      if (specTeardrop) {
+        specTeardrop.style.left = `${Math.min(92, Math.max(8, u * 100))}%`;
+        specTeardrop.style.top = `${v * rect.height + 10}px`;
+        specTeardrop.style.background = hex;
+        specTeardrop.classList.add("show");
+      }
+      this.setActiveColor(hex, true);
+      return hex;
+    };
+
+    const setSpectrumOpen = (open) => {
+      this.spectrumOpen = Boolean(open);
+      if (popover) popover.classList.toggle("hidden", !this.spectrumOpen);
+      if (specToggleBtn) specToggleBtn.classList.toggle("active", this.spectrumOpen);
+      if (!this.spectrumOpen && specTeardrop) specTeardrop.classList.remove("show");
+    };
+    this._setSpectrumOpen = setSpectrumOpen;
+
+    if (specToggleBtn) {
+      specToggleBtn.addEventListener("click", () => setSpectrumOpen(!this.spectrumOpen));
+    }
+    if (specCloseBtn) {
+      specCloseBtn.addEventListener("click", () => setSpectrumOpen(false));
+    }
+
+    let specDragging = false;
+    if (specWrap) {
+      specWrap.addEventListener("pointerdown", (e) => {
+        specDragging = true;
+        specWrap.setPointerCapture(e.pointerId);
+        sampleSpectrumAtClient(e.clientX, e.clientY);
+      });
+      specWrap.addEventListener("pointermove", (e) => {
+        if (specDragging) sampleSpectrumAtClient(e.clientX, e.clientY);
+      });
+      const finishSpecDrag = () => {
+        if (!specDragging) return;
+        specDragging = false;
+        if (specTeardrop) specTeardrop.classList.remove("show");
+      };
+      specWrap.addEventListener("pointerup", finishSpecDrag);
+      specWrap.addEventListener("pointercancel", finishSpecDrag);
+    }
+
+    // 5. IG-Style 3-Group Swipeable Swatch Strip + Long-Press to Open Spectrum
+    const swatchRow = document.getElementById("studioSwatchRow");
+    const viewport = document.getElementById("studioSwatchViewport");
+    const pagerDots = document.getElementById("palettePagerDots");
+    const groupLabel = document.getElementById("paletteGroupLabel");
+
+    const renderPaletteGroup = (idx) => {
+      const safeIdx = ((idx % PALETTE_GROUPS.length) + PALETTE_GROUPS.length) % PALETTE_GROUPS.length;
+      this.paletteGroupIdx = safeIdx;
+      const group = PALETTE_GROUPS[safeIdx];
+
+      if (swatchRow) {
+        swatchRow.innerHTML = "";
+        group.swatches.forEach((sw) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `studio-swatch ${sw.special === "rainbow" ? "rainbow" : ""} ${
+            this.activeSwatch === sw.hex ? "active" : ""
+          }`;
+          btn.dataset.hex = sw.hex;
+          if (sw.special !== "rainbow") btn.style.background = sw.hex;
+          btn.title = `${sw.label}（長按開啟全彩光譜）`;
+          btn.setAttribute("aria-label", sw.label);
+
+          // Tap to pick swatch; Long-press (320ms) to open IG 2D Color Spectrum!
+          let holdTimer = null;
+          let longPressed = false;
+          let wasSwiped = false;
+          let downX = 0;
+          let downY = 0;
+
+          btn.addEventListener("pointerdown", (e) => {
+            longPressed = false;
+            wasSwiped = false;
+            downX = e.clientX;
+            downY = e.clientY;
+            clearTimeout(holdTimer);
+            holdTimer = setTimeout(() => {
+              longPressed = true;
+              setSpectrumOpen(true);
+              this.showToast("🌈 已開啟光譜選色：滑動挑選任意顏色");
+            }, 320);
+          });
+          btn.addEventListener("pointermove", (e) => {
+            if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) {
+              wasSwiped = true;
+              if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = null;
+              }
+            }
+          });
+          const clearHold = () => {
+            clearTimeout(holdTimer);
+            holdTimer = null;
+          };
+          btn.addEventListener("pointerup", clearHold);
+          btn.addEventListener("pointercancel", clearHold);
+          btn.addEventListener("click", () => {
+            if (longPressed || wasSwiped) return;
+            setSpectrumOpen(false);
+            this.setActiveColor(sw.hex, false);
+          });
+
+          swatchRow.appendChild(btn);
+        });
+      }
+
+      if (pagerDots) {
+        pagerDots.innerHTML = "";
+        PALETTE_GROUPS.forEach((g, i) => {
+          const dot = document.createElement("button");
+          dot.type = "button";
+          dot.className = `pager-dot ${i === safeIdx ? "active" : ""}`;
+          dot.title = g.label;
+          dot.setAttribute("aria-label", g.label);
+          dot.addEventListener("click", () => renderPaletteGroup(i));
+          pagerDots.appendChild(dot);
+        });
+      }
+
+      if (groupLabel) {
+        groupLabel.textContent = `${group.label} · 長按色票開光譜 · 雙指可轉 3D 視角`;
+      }
+    };
+
+    const prevBtn = document.getElementById("palettePrevBtn");
+    const nextBtn = document.getElementById("paletteNextBtn");
+    if (prevBtn) prevBtn.addEventListener("click", () => renderPaletteGroup(this.paletteGroupIdx - 1));
+    if (nextBtn) nextBtn.addEventListener("click", () => renderPaletteGroup(this.paletteGroupIdx + 1));
+
+    // Horizontal swipe gesture on the swatch strip to flip between the 3 groups!
+    if (viewport) {
+      let swipeStartX = null;
+      viewport.addEventListener("pointerdown", (e) => {
+        swipeStartX = e.clientX;
+      });
+      viewport.addEventListener("pointerup", (e) => {
+        if (swipeStartX === null) return;
+        const dx = e.clientX - swipeStartX;
+        swipeStartX = null;
+        if (Math.abs(dx) > 42) {
+          renderPaletteGroup(this.paletteGroupIdx + (dx < 0 ? 1 : -1));
+        }
+      });
+      viewport.addEventListener("pointercancel", () => {
+        swipeStartX = null;
+      });
+    }
+
+    renderPaletteGroup(0);
+    this.setActiveColor(this.activeSwatch, false);
   }
 
   // ==========================================================================
@@ -970,6 +1210,26 @@ class SabrinaSpatialGallery {
           this.showToast("✊ 握拳手勢 → 聚焦《舞繪天跡》");
         }
       },
+      onAirDots: ({ x, y, vx, vy, energy }) => {
+        if (!this.brushMode) return;
+        const nx = x * 2 - 1;
+        const ny = -(y * 2 - 1);
+        this.brushEngine.spawnDotsBurst(nx, ny, this.activeSwatch, this.brushSize, {
+          vx,
+          vy,
+          energy,
+        });
+      },
+      onAirSplash: ({ x, y, vx, vy, power }) => {
+        if (!this.brushMode) return;
+        const nx = x * 2 - 1;
+        const ny = -(y * 2 - 1);
+        this.brushEngine.spawnSplashImpact(nx, ny, this.activeSwatch, this.brushSize, {
+          vx,
+          vy,
+          power,
+        });
+      },
       onToast: (msg) => this.showToast(msg),
       onWebcamStateChange: (state) => {
         const btn = document.getElementById("webcamToggleBtn");
@@ -1041,20 +1301,36 @@ class SabrinaSpatialGallery {
     }
     syncDrawerBtn();
 
-    // Air-Brush toggle
+    // Air-Brush toggle + Floating Brush Studio
     const brushBtn = document.getElementById("brushToggleBtn");
+    const brushStudio = document.getElementById("brushStudio");
     const setBrushMode = (on) => {
       this.brushMode = on;
+      this.touchOrbitOverride = false;
       brushBtn.classList.toggle("active", on);
       this.mount.classList.toggle("brush-mode", on);
-      this.controls.enabled = !on;
+      document.body.classList.toggle("brush-active", on);
+      if (brushStudio) brushStudio.classList.toggle("hidden", !on);
+      if (!on && this._setSpectrumOpen) this._setSpectrumOpen(false);
+      if (!on && this.isHandLineDrawing) {
+        this.brushEngine.endLineStroke("hand");
+        this.isHandLineDrawing = false;
+      }
+      this.sensors.setPaintingMode(on);
+      this._syncControlsForBrushMode();
+
       const drawerBrushBtn = document.getElementById("drawerBrushToggle");
       if (drawerBrushBtn) {
         drawerBrushBtn.classList.toggle("on", on);
-        drawerBrushBtn.textContent = on ? "潑畫中（拖曳繪製）" : "開啟潑畫模式";
+        drawerBrushBtn.textContent = on ? "創作中（點擊結束）" : "開啟潑畫模式";
       }
       if (on) {
-        this.showToast("🎨 空間潑畫模式已開啟：拖曳畫面或揮手即可潑畫（按 C 或點上方「清除潑畫」可一鍵清除）");
+        // Auto-collapse left drawer on narrow screens so painter gets full 3D canvas
+        if (window.innerWidth <= 780) {
+          drawer.classList.add("collapsed");
+          syncDrawerBtn();
+        }
+        this.showToast("🎨 空中創作模式已開啟：單指畫水彩線 · 雙指轉視角 · 鏡頭支援比1／輕甩點點／握拳丟出潑漆");
       }
       this._syncPaintClearUI();
     };
@@ -1063,21 +1339,23 @@ class SabrinaSpatialGallery {
     document.getElementById("clearBrushBtn").addEventListener("click", () => this.clearPaintTrails());
     document.getElementById("headerClearBrushBtn").addEventListener("click", () => this.clearPaintTrails());
 
-    // Swatches
+    // Left drawer swatches (synced with Floating Brush Studio)
     const swatchRow = document.getElementById("swatchRow");
     PALETTE_SWATCHES.forEach((sw, i) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = `swatch-btn ${i === 0 ? "active" : ""}`;
-      b.style.background = sw.hex;
+      b.className = `swatch-btn ${sw.special === "rainbow" ? "rainbow" : ""} ${i === 0 ? "active" : ""}`;
+      b.dataset.hex = sw.hex;
+      if (sw.special !== "rainbow") b.style.background = sw.hex;
       b.title = sw.label;
       b.addEventListener("click", () => {
-        this.activeSwatch = sw.hex;
-        swatchRow.querySelectorAll(".swatch-btn").forEach((el) => el.classList.remove("active"));
-        b.classList.add("active");
+        this.setActiveColor(sw.hex, false);
       });
       swatchRow.appendChild(b);
     });
+
+    // Initialize Floating Brush Studio Toolbar + IG 3-Group Swatches + 2D Spectrum Picker
+    this._initBrushStudioUI();
 
     // Webcam sensor controls
     document.getElementById("webcamToggleBtn").addEventListener("click", () => {
@@ -1238,14 +1516,63 @@ class SabrinaSpatialGallery {
     const hoverTag = document.getElementById("hoverTag");
     let pointerDownPos = { x: 0, y: 0 };
 
+    const finishPointerPaint = () => {
+      if (!this.isPointerPainting) return;
+      this.isPointerPainting = false;
+      this.paintingPointerId = null;
+      this.brushEngine.endLineStroke("pointer");
+      this.brushEngine.endDotStroke("pointer");
+      this._syncControlsForBrushMode();
+    };
+
     this.mount.addEventListener("pointerdown", (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
-      if (this.brushMode || e.shiftKey) {
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+
+      // Close IG color spectrum popover cleanly when user starts drawing on canvas
+      if (this.spectrumOpen && this._setSpectrumOpen) {
+        this._setSpectrumOpen(false);
+      }
+
+      // Mobile 2-finger gesture while in brushMode -> smoothly orbit/zoom 3D view!
+      if (this.brushMode && this.activePointers.size >= 2) {
+        finishPointerPaint();
+        this.touchOrbitOverride = true;
+        this._syncControlsForBrushMode();
+        return;
+      }
+
+      const isPrimaryPaintClick =
+        (this.brushMode && (e.pointerType !== "mouse" || e.button === 0)) ||
+        (e.shiftKey && e.button === 0);
+
+      if (isPrimaryPaintClick && !this.touchOrbitOverride) {
         this.isPointerPainting = true;
+        this.paintingPointerId = e.pointerId;
         this.controls.enabled = false;
+        this.isTransitioning = false;
+        this.autoOrbit = false;
+        this._updateAutoOrbitUI();
+
         const nx = (e.clientX / window.innerWidth) * 2 - 1;
         const ny = -(e.clientY / window.innerHeight) * 2 + 1;
-        this._spawnPigmentAtNDC(nx, ny, 0.85);
+        this.lastPointerNDC.set(nx, ny);
+
+        if (this.brushType === "acrylic") {
+          this.brushEngine.beginLineStroke("pointer", nx, ny, this.activeSwatch, this.brushSize);
+        } else if (this.brushType === "dots") {
+          this.brushEngine.beginDotStroke("pointer");
+          this.brushEngine.spawnDotsBurst(nx, ny, this.activeSwatch, this.brushSize, {
+            sourceId: "pointer",
+            energy: 0.85,
+          });
+          this.lastDotPaintTime = performance.now();
+        } else if (this.brushType === "splash") {
+          this.brushEngine.spawnSplashImpact(nx, ny, this.activeSwatch, this.brushSize, {
+            power: 1.05,
+          });
+          this.lastDotPaintTime = performance.now();
+        }
       }
     });
 
@@ -1254,8 +1581,45 @@ class SabrinaSpatialGallery {
       const ny = -(e.clientY / window.innerHeight) * 2 + 1;
       this.pointerNDC.set(nx, ny);
 
-      if (this.isPointerPainting) {
-        this._spawnPigmentAtNDC(nx, ny, 0.9);
+      if (this.activePointers.has(e.pointerId)) {
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      }
+
+      if (this.isPointerPainting && e.pointerId === this.paintingPointerId) {
+        const vx = (nx - this.lastPointerNDC.x) * 8;
+        const vy = (ny - this.lastPointerNDC.y) * 8;
+        const moveDist = Math.hypot(nx - this.lastPointerNDC.x, ny - this.lastPointerNDC.y);
+        this.lastPointerNDC.set(nx, ny);
+
+        if (this.brushType === "acrylic") {
+          this.brushEngine.extendLineStroke("pointer", nx, ny, this.activeSwatch, this.brushSize);
+        } else if (this.brushType === "dots") {
+          const now = performance.now();
+          if (now - this.lastDotPaintTime > 52 && moveDist > 0.008) {
+            this.lastDotPaintTime = now;
+            this.brushEngine.spawnDotsBurst(nx, ny, this.activeSwatch, this.brushSize, {
+              sourceId: "pointer",
+              vx,
+              vy,
+              energy: Math.min(1.2, 0.55 + moveDist * 14),
+            });
+          }
+        } else if (this.brushType === "splash") {
+          const now = performance.now();
+          if (now - this.lastDotPaintTime > 260 && moveDist > 0.045) {
+            this.lastDotPaintTime = now;
+            this.brushEngine.spawnSplashImpact(nx, ny, this.activeSwatch, this.brushSize, {
+              vx,
+              vy,
+              power: Math.min(1.4, 0.9 + moveDist * 6),
+            });
+          }
+        }
+        return;
+      }
+
+      if (this.brushMode) {
+        hoverTag.classList.remove("show");
         return;
       }
 
@@ -1277,27 +1641,48 @@ class SabrinaSpatialGallery {
       }
     });
 
-    window.addEventListener("pointerup", (e) => {
-      if (this.isPointerPainting) {
-        this.isPointerPainting = false;
-        this.controls.enabled = !this.brushMode;
+    const handlePointerEnd = (e) => {
+      this.activePointers.delete(e.pointerId);
+
+      if (this.touchOrbitOverride && this.activePointers.size === 0) {
+        this.touchOrbitOverride = false;
+        this._syncControlsForBrushMode();
         return;
       }
+
+      if (this.isPointerPainting && e.pointerId === this.paintingPointerId) {
+        finishPointerPaint();
+        return;
+      }
+
+      if (this.brushMode) return;
 
       // Distinguish crisp click from orbit drag
       const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       if (moved < 6 && e.target === this.renderer.domElement && this.hoveredArtworkIdx >= 0) {
         this.focusArtwork(this.hoveredArtworkIdx);
       }
-    });
+    };
+
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
 
     // Keyboard & AirGestureControl bridge shortcuts
     window.addEventListener("keydown", (e) => {
       if (e.target && ["INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        this.undoLastStroke();
+        return;
+      }
       if (e.key >= "1" && e.key <= "6") {
         this.focusArtwork(Number(e.key) - 1);
       } else if (e.key === "0" || e.key === "Escape") {
-        this.flyToPreset("overview");
+        if (this.spectrumOpen && this._setSpectrumOpen) {
+          this._setSpectrumOpen(false);
+        } else {
+          this.flyToPreset("overview");
+        }
       } else if (e.key === "ArrowRight" || e.key === "]") {
         this.stepArtwork(1);
       } else if (e.key === "ArrowLeft" || e.key === "[") {
@@ -1312,6 +1697,8 @@ class SabrinaSpatialGallery {
         document.getElementById("bgmToggleBtn").click();
       } else if (e.key.toLowerCase() === "b") {
         document.getElementById("brushToggleBtn").click();
+      } else if (e.key.toLowerCase() === "z" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        this.undoLastStroke();
       } else if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         this.clearPaintTrails();
       } else if ((e.key === "Backspace" || e.key === "Delete") && this._getActivePaintCount() > 0) {
@@ -1372,22 +1759,59 @@ class SabrinaSpatialGallery {
     this._updateTelemetryUI(s);
     this._applyThemeInterpolation(dt);
 
-    // 1. Update kinetic dance-paint sculpture & shimmer particles
+    // 1. Update kinetic dance-paint sculpture, shimmer particles & 3D multi-brush strokes
     this._updateDanceRibbons(t, s.audioBass, s.audioMid, s.motionEnergy);
     this._updateShimmerParticles(dt, t, s.audioOverall, s.motionEnergy);
-    this._updatePaintNodes(dt);
+    this.brushEngine.update(dt);
 
-    // 2. Precision fingertip 3D Air-Brush trail (Index finger point OR active brushMode with palm)
-    const shouldFingertipPaint =
-      this.sensors.webcamActive &&
-      s.handActive &&
-      (s.handGesture === "point" || (this.brushMode && s.handGesture === "palm" && s.motionEnergy > 0.16));
+    // 2. Sabrina 3-Gesture Air Painting: ☝️ Index finger continuous line + luminous Air Cursor
+    const airCursor = document.getElementById("airCursor");
+    const airCursorRing = document.getElementById("airCursorRing");
+    const airCursorLabel = document.getElementById("airCursorLabel");
 
-    if (shouldFingertipPaint && now - this.lastWebcamPaintTime > 42) {
-      this.lastWebcamPaintTime = now;
-      const tipX = s.handGesture === "point" ? s.indexTipX : s.handX;
-      const tipY = s.handGesture === "point" ? s.indexTipY : s.handY;
-      this._spawnPigmentAtNDC(tipX * 2 - 1, -(tipY * 2 - 1), Math.max(0.45, s.motionEnergy));
+    const showAirCursor = this.sensors.webcamActive && this.brushMode && s.handActive;
+    if (showAirCursor) {
+      if (s.paintState === "line") {
+        const tipNDCX = s.indexTipX * 2 - 1;
+        const tipNDCY = -(s.indexTipY * 2 - 1);
+        if (!this.isHandLineDrawing) {
+          this.brushEngine.beginLineStroke("hand", tipNDCX, tipNDCY, this.activeSwatch, this.brushSize);
+          this.isHandLineDrawing = true;
+        } else {
+          this.brushEngine.extendLineStroke("hand", tipNDCX, tipNDCY, this.activeSwatch, this.brushSize);
+        }
+      } else if (this.isHandLineDrawing) {
+        this.brushEngine.endLineStroke("hand");
+        this.isHandLineDrawing = false;
+      }
+
+      if (airCursor) {
+        airCursor.classList.remove("hidden");
+        airCursor.dataset.state = s.paintState;
+        airCursor.style.left = `${s.airCursorX * 100}%`;
+        airCursor.style.top = `${s.airCursorY * 100}%`;
+        if (airCursorRing) {
+          const ringColor =
+            s.paintState === "charge"
+              ? "#ffe0a3"
+              : this.activeSwatch === "rainbow"
+                ? "#e56a9f"
+                : this.activeSwatch;
+          airCursorRing.style.borderColor = ringColor;
+          airCursorRing.style.color = ringColor;
+        }
+        if (airCursorLabel) {
+          airCursorLabel.textContent = s.paintLabel;
+        }
+      }
+    } else {
+      if (this.isHandLineDrawing) {
+        this.brushEngine.endLineStroke("hand");
+        this.isHandLineDrawing = false;
+      }
+      if (airCursor) {
+        airCursor.classList.add("hidden");
+      }
     }
 
     // 3. Subtle breathing & hover/focus highlight on artworks
