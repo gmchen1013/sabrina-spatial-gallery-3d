@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=10";
-import { SpatialSensorHub } from "./sensors.js?v=10";
-import { AirBrushEngine } from "./brushEngine.js?v=10";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=11";
+import { SpatialSensorHub } from "./sensors.js?v=11";
+import { AirBrushEngine } from "./brushEngine.js?v=11";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -1367,12 +1367,17 @@ class SabrinaSpatialGallery {
         drawerBrushBtn.textContent = on ? "創作中（點擊結束）" : "開啟潑畫模式";
       }
       if (on) {
+        // Automatically pause auto-orbit when entering Painting Mode so the 3D canvas stays steady!
+        if (this.autoOrbit) {
+          this.autoOrbit = false;
+          this._updateAutoOrbitUI();
+        }
         // Auto-collapse left drawer on narrow screens so painter gets full 3D canvas
         if (window.innerWidth <= 780) {
           drawer.classList.add("collapsed");
           syncDrawerBtn();
         }
-        this.showToast("🎨 空中創作已開啟：比1畫線 · 比2轉3D空間 · 輕甩點點 · 握拳丟出潑漆");
+        this.showToast("🎨 空中創作已開啟（已自動暫停環景）：比1畫線 · 比2轉空間 · 輕甩點點 · 握拳丟出潑漆");
       }
       this._syncPaintClearUI();
     };
@@ -1945,8 +1950,10 @@ class SabrinaSpatialGallery {
         this.isTransitioning = false;
       }
     } else if (this.autoOrbit) {
-      // Gentle museum breathing orbit
-      const rotAngle = dt * (0.09 + s.audioOverall * 0.08);
+      // Gentle museum breathing orbit: ~120s/rev quiet, ~60-90s/rev with music, ~45s/rev at max peak
+      const baseRadPerSec = (Math.PI * 2) / 120;
+      const peakBoostRadPerSec = (Math.PI * 2) / 45 - baseRadPerSec;
+      const rotAngle = dt * (baseRadPerSec + s.audioOverall * peakBoostRadPerSec);
       this._tmpOffset.copy(this.camera.position).sub(this.controls.target);
       this._tmpOffset.applyAxisAngle(this._axisY, rotAngle);
       this.camera.position.copy(this.controls.target).add(this._tmpOffset);
