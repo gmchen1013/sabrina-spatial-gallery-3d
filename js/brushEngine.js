@@ -18,6 +18,67 @@ const SABRINA_SPECTRUM = [
 
 const GOLD_FLECK_COLOR = new THREE.Color("#f0cf8e");
 
+const GLITTER_GOLD_PALETTE = [
+  new THREE.Color("#ffe7a8"),
+  new THREE.Color("#f0c46c"),
+  new THREE.Color("#fff5dc"),
+  new THREE.Color("#d9a24c"),
+];
+
+const GLITTER_AURORA_PALETTE = [
+  new THREE.Color("#ffffff"),
+  new THREE.Color("#ffd1ea"),
+  new THREE.Color("#c8d6ff"),
+  new THREE.Color("#e8c8ff"),
+  new THREE.Color("#ffeac4"),
+];
+
+// Procedural 4-point starlight glitter glint sprite texture
+function createGlitterSparkleTexture() {
+  const size = 128;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d");
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Soft diamond halo
+  const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, cx * 0.72);
+  halo.addColorStop(0.0, "rgba(255,255,255,1)");
+  halo.addColorStop(0.24, "rgba(255,250,235,0.75)");
+  halo.addColorStop(0.55, "rgba(255,240,210,0.16)");
+  halo.addColorStop(1.0, "rgba(255,255,255,0)");
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, size, size);
+
+  // Crisp 4-point starlight rays (vertical + horizontal)
+  const drawRay = (rot, len, thick) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    const g = ctx.createLinearGradient(-len, 0, len, 0);
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(0.5, "rgba(255,255,255,0.98)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, len, thick, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  drawRay(0, cx * 0.92, 3.2);
+  drawRay(Math.PI / 2, cx * 0.92, 3.2);
+  drawRay(Math.PI / 4, cx * 0.45, 2.0);
+  drawRay(-Math.PI / 4, cx * 0.45, 2.0);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function sampleSabrinaSpectrum(phase, target = new THREE.Color()) {
   const n = SABRINA_SPECTRUM.length;
   const wrapped = ((phase % n) + n) % n;
@@ -229,6 +290,7 @@ export class AirBrushEngine {
     // Shared cached textures & unit geometries (keeps GPU memory super lean)
     this.ribbonTex = createAcrylicRibbonTexture();
     this.dotTex = createSoftDotTexture();
+    this.glitterTex = createGlitterSparkleTexture();
     this.splashTextures = [1, 2, 3, 4].map((s) => createSplashTexture(s));
     this.unitSphereGeo = new THREE.SphereGeometry(1, 10, 10);
     this.unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
@@ -266,9 +328,63 @@ export class AirBrushEngine {
     return pt;
   }
 
+  _isPureGlitter(colorSpec) {
+    return colorSpec === "glitter-gold" || colorSpec === "glitter-aurora";
+  }
+
+  _pickGlitterColor(colorSpec) {
+    if (colorSpec === "glitter-aurora") {
+      return GLITTER_AURORA_PALETTE[Math.floor(Math.random() * GLITTER_AURORA_PALETTE.length)].clone();
+    }
+    if (colorSpec === "glitter-gold") {
+      return GLITTER_GOLD_PALETTE[Math.floor(Math.random() * GLITTER_GOLD_PALETTE.length)].clone();
+    }
+    // Harmonious shimmer for any pigment when ✨ 亮粉 overlay is ON
+    const roll = Math.random();
+    if (roll < 0.45) {
+      return GLITTER_GOLD_PALETTE[Math.floor(Math.random() * GLITTER_GOLD_PALETTE.length)].clone();
+    }
+    if (roll < 0.72) {
+      return new THREE.Color("#fff8ec");
+    }
+    return this._resolveColor(colorSpec, Math.random() * 1.2, 0.04).lerp(new THREE.Color("#ffffff"), 0.45);
+  }
+
+  _spawnGlitterSparkle(record, pos, size, colorSpec) {
+    const col = this._pickGlitterColor(colorSpec);
+    const mat = new THREE.MeshBasicMaterial({
+      color: col,
+      map: this.glitterTex,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const sparkle = new THREE.Mesh(this.unitPlaneGeo, mat);
+    sparkle.position.copy(pos);
+    sparkle.quaternion.copy(this.camera.quaternion);
+    sparkle.scale.setScalar(size);
+    record.group.add(sparkle);
+    record.ownedMaterials.push(mat);
+    record.glitters.push({
+      mesh: sparkle,
+      baseSize: size,
+      phase: Math.random() * Math.PI * 2,
+      speed: 2.6 + Math.random() * 3.8,
+      spin: (Math.random() - 0.5) * 0.6,
+    });
+  }
+
   _resolveColor(colorSpec, phaseShift = 0, jitter = 0.03) {
     if (colorSpec === "rainbow") {
       return sampleSabrinaSpectrum(this.rainbowPhase + phaseShift, new THREE.Color());
+    }
+    if (colorSpec === "glitter-gold") {
+      return GLITTER_GOLD_PALETTE[Math.floor(Math.random() * GLITTER_GOLD_PALETTE.length)].clone();
+    }
+    if (colorSpec === "glitter-aurora") {
+      return GLITTER_AURORA_PALETTE[Math.floor(Math.random() * GLITTER_AURORA_PALETTE.length)].clone();
     }
     const c = new THREE.Color(colorSpec || "#8a3d58");
     if (jitter > 0) {
@@ -309,8 +425,10 @@ export class AirBrushEngine {
   // ==========================================================================
   // 1. 壓克力水彩筆（Continuous 3D Calligraphic Ribbon Stroke）
   // ==========================================================================
-  beginLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale = 1.0) {
+  beginLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale = 1.0, options = {}) {
     this.endLineStroke(sourceId);
+    const hasGlitter = Boolean(options.glitter) || this._isPureGlitter(colorSpec);
+    const pureGlitter = this._isPureGlitter(colorSpec);
 
     const startPt = this._projectNDC(ndcX, ndcY, 0);
     this.camera.getWorldDirection(this._camDir);
@@ -318,19 +436,25 @@ export class AirBrushEngine {
 
     const group = new THREE.Group();
     const isRainbow = colorSpec === "rainbow";
-    const baseCol = isRainbow ? new THREE.Color("#ffffff") : new THREE.Color(colorSpec);
+    const baseCol = isRainbow
+      ? new THREE.Color("#ffffff")
+      : pureGlitter
+        ? colorSpec === "glitter-gold"
+          ? new THREE.Color("#eac070")
+          : new THREE.Color("#e8d9f8")
+        : new THREE.Color(colorSpec);
 
     const mat = new THREE.MeshStandardMaterial({
       color: baseCol,
-      emissive: isRainbow ? new THREE.Color("#3b2838") : baseCol.clone().multiplyScalar(0.55),
-      emissiveIntensity: 0.72,
+      emissive: isRainbow ? new THREE.Color("#3b2838") : baseCol.clone().multiplyScalar(hasGlitter ? 0.72 : 0.55),
+      emissiveIntensity: hasGlitter ? 0.92 : 0.72,
       map: this.ribbonTex,
       alphaMap: this.ribbonTex,
       vertexColors: isRainbow,
-      roughness: 0.26,
-      metalness: 0.14,
+      roughness: hasGlitter ? 0.14 : 0.26,
+      metalness: pureGlitter ? 0.85 : hasGlitter ? 0.52 : 0.14,
       transparent: true,
-      opacity: 0.9,
+      opacity: pureGlitter ? 0.58 : 0.9,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -349,6 +473,7 @@ export class AirBrushEngine {
       ownedMaterials: [mat],
       popAnims: [],
       drips: [],
+      glitters: [],
       clearing: false,
       clearProgress: 0,
       clearSpeed: 3.4,
@@ -358,6 +483,8 @@ export class AirBrushEngine {
       mat,
       colorSpec,
       isRainbow,
+      hasGlitter,
+      pureGlitter,
       baseWidth,
       normal,
       points: [{ pos: startPt, width: baseWidth * 0.45, color: this._resolveColor(colorSpec, 0, 0) }],
@@ -371,7 +498,7 @@ export class AirBrushEngine {
       color: this._resolveColor(colorSpec, 0, 0),
       map: this.dotTex,
       transparent: true,
-      opacity: 0.84,
+      opacity: pureGlitter ? 0.55 : 0.84,
       depthWrite: false,
     });
     const dab = new THREE.Mesh(this.unitPlaneGeo, dabMat);
@@ -381,15 +508,29 @@ export class AirBrushEngine {
     group.add(dab);
     record.ownedMaterials.push(dabMat);
 
+    if (hasGlitter) {
+      const startSparkles = pureGlitter ? 4 : 2;
+      for (let g = 0; g < startSparkles; g++) {
+        const sp = startPt.clone().add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * baseWidth * 1.2,
+            (Math.random() - 0.5) * baseWidth * 1.2,
+            (Math.random() - 0.5) * 0.05
+          )
+        );
+        this._spawnGlitterSparkle(record, sp, (0.045 + Math.random() * 0.065) * (0.7 + sizeScale * 0.4), colorSpec);
+      }
+    }
+
     this._pushStroke(record);
     this.activeLines.set(sourceId, record);
     return record;
   }
 
-  extendLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale = 1.0) {
+  extendLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale = 1.0, options = {}) {
     let rec = this.activeLines.get(sourceId);
     if (!rec || rec.clearing) {
-      return this.beginLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale);
+      return this.beginLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale, options);
     }
 
     const pt = this._projectNDC(ndcX, ndcY, 0);
@@ -424,29 +565,30 @@ export class AirBrushEngine {
       rec.points.push({ pos: interpPos, width: w, color: col });
     }
 
-    // Occasional delicate champagne-gold shimmer fleck along stroke edge
-    if (Math.random() < 0.28) {
-      const fleckMat = new THREE.MeshStandardMaterial({
-        color: GOLD_FLECK_COLOR,
-        emissive: GOLD_FLECK_COLOR,
-        emissiveIntensity: 0.95,
-        roughness: 0.15,
-        metalness: 0.9,
-        transparent: true,
-        opacity: 0.88,
-      });
-      const fleck = new THREE.Mesh(this.unitSphereGeo, fleckMat);
-      fleck.position.copy(pt).add(
+    // Glitter starlight flecks along stroke! (Dense & twinkling when ✨ 亮粉 or pure glitter is active)
+    if (rec.hasGlitter) {
+      const sparkleCount = rec.pureGlitter ? 3 : 2;
+      for (let g = 0; g < sparkleCount; g++) {
+        const sp = pt.clone().add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * rec.baseWidth * 1.45,
+            (Math.random() - 0.5) * rec.baseWidth * 1.45,
+            (Math.random() - 0.5) * 0.06
+          )
+        );
+        const sz = (0.036 + Math.random() * 0.072) * (0.72 + sizeScale * 0.42);
+        this._spawnGlitterSparkle(rec, sp, sz, rec.colorSpec);
+      }
+    } else if (Math.random() < 0.24) {
+      // Subtle signature champagne-gold fleck even in normal acrylic mode
+      const sp = pt.clone().add(
         new THREE.Vector3(
           (Math.random() - 0.5) * rec.baseWidth * 1.1,
           (Math.random() - 0.5) * rec.baseWidth * 1.1,
           (Math.random() - 0.5) * 0.04
         )
       );
-      const fr = 0.006 + Math.random() * 0.011;
-      fleck.scale.setScalar(fr);
-      rec.group.add(fleck);
-      rec.ownedMaterials.push(fleckMat);
+      this._spawnGlitterSparkle(rec, sp, 0.032 + Math.random() * 0.032, "glitter-gold");
     }
 
     this._rebuildRibbonGeometry(rec, false);
@@ -562,6 +704,7 @@ export class AirBrushEngine {
       ownedMaterials: [],
       popAnims: [],
       drips: [],
+      glitters: [],
       clearing: false,
       clearProgress: 0,
       clearSpeed: 3.4,
@@ -576,7 +719,9 @@ export class AirBrushEngine {
   }
 
   spawnDotsBurst(ndcX, ndcY, colorSpec, sizeScale = 1.0, options = {}) {
-    const { sourceId = null, vx = 0, vy = 0, energy = 0.7 } = options;
+    const { sourceId = null, vx = 0, vy = 0, energy = 0.7, glitter = false } = options;
+    const hasGlitter = Boolean(glitter) || this._isPureGlitter(colorSpec);
+    const pureGlitter = this._isPureGlitter(colorSpec);
 
     let record = sourceId ? this.activeDotStrokes.get(sourceId) : null;
     if (!record || record.clearing) {
@@ -587,6 +732,7 @@ export class AirBrushEngine {
         ownedMaterials: [],
         popAnims: [],
         drips: [],
+        glitters: [],
         clearing: false,
         clearProgress: 0,
         clearSpeed: 3.4,
@@ -600,7 +746,7 @@ export class AirBrushEngine {
     this._camUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
     this.camera.getWorldDirection(this._camDir);
 
-    const count = Math.round(6 + energy * 7);
+    const count = Math.round((pureGlitter ? 8 : 6) + energy * 7);
     const spread = (0.18 + sizeScale * 0.26) * (0.75 + energy * 0.65);
 
     if (colorSpec === "rainbow") {
@@ -608,8 +754,7 @@ export class AirBrushEngine {
     }
 
     for (let i = 0; i < count; i++) {
-      const isGold = Math.random() < 0.22;
-      const col = isGold ? GOLD_FLECK_COLOR.clone() : this._resolveColor(colorSpec, i * 0.14, 0.045);
+      const isStarGlint = pureGlitter ? Math.random() < 0.72 : hasGlitter ? Math.random() < 0.45 : Math.random() < 0.16;
 
       const angle = Math.random() * Math.PI * 2;
       const dist = Math.pow(Math.random(), 0.72) * spread;
@@ -624,14 +769,22 @@ export class AirBrushEngine {
         .addScaledVector(this._camDir, driftZ);
       targetPos.y = Math.max(0.28, Math.min(5.2, targetPos.y));
 
+      if (isStarGlint) {
+        const starSz = (0.042 + Math.random() * 0.085) * (0.68 + sizeScale * 0.55);
+        this._spawnGlitterSparkle(record, targetPos, starSz, hasGlitter ? colorSpec : "glitter-gold");
+        continue;
+      }
+
+      const isGold = Math.random() < 0.22;
+      const col = isGold ? GOLD_FLECK_COLOR.clone() : this._resolveColor(colorSpec, i * 0.14, 0.045);
       const r = (0.012 + Math.pow(Math.random(), 1.5) * 0.045) * (0.65 + sizeScale * 0.65);
 
       const mat = new THREE.MeshStandardMaterial({
         color: col,
         emissive: col,
-        emissiveIntensity: isGold ? 0.95 : 0.62,
-        roughness: isGold ? 0.16 : 0.24,
-        metalness: isGold ? 0.88 : 0.2,
+        emissiveIntensity: isGold || hasGlitter ? 0.92 : 0.62,
+        roughness: isGold || hasGlitter ? 0.15 : 0.24,
+        metalness: isGold ? 0.88 : hasGlitter ? 0.62 : 0.2,
         transparent: true,
         opacity: 0.9,
       });
@@ -661,7 +814,9 @@ export class AirBrushEngine {
   // 3. 潑漆 Splash（「啪！」飛射砸開＋放射飛沫＋重力垂滴定格）
   // ==========================================================================
   spawnSplashImpact(ndcX, ndcY, colorSpec, sizeScale = 1.0, options = {}) {
-    const { vx = 0, vy = 0, power = 1.0 } = options;
+    const { vx = 0, vy = 0, power = 1.0, glitter = false } = options;
+    const hasGlitter = Boolean(glitter) || this._isPureGlitter(colorSpec);
+    const pureGlitter = this._isPureGlitter(colorSpec);
 
     const group = new THREE.Group();
     const record = {
@@ -671,6 +826,7 @@ export class AirBrushEngine {
       ownedMaterials: [],
       popAnims: [],
       drips: [],
+      glitters: [],
       clearing: false,
       clearProgress: 0,
       clearSpeed: 3.2,
@@ -843,6 +999,21 @@ export class AirBrushEngine {
       });
     }
 
+    // D. Sabrina Signature Glitter Dust Burst across the Splash Impact!
+    const glitterCount = pureGlitter ? 28 : hasGlitter ? 18 : 6;
+    for (let g = 0; g < glitterCount; g++) {
+      const a = Math.random() * Math.PI * 2;
+      const radial = splatSize * (0.04 + Math.pow(Math.random(), 0.75) * 0.62);
+      const gp = impactPos
+        .clone()
+        .addScaledVector(this._camRight, Math.cos(a) * radial)
+        .addScaledVector(this._camUp, Math.sin(a) * radial)
+        .addScaledVector(this._camDir, -0.025 + (Math.random() - 0.5) * 0.08);
+      gp.y = Math.max(0.28, Math.min(5.2, gp.y));
+      const sz = (0.04 + Math.random() * 0.095) * (0.7 + sizeScale * 0.45);
+      this._spawnGlitterSparkle(record, gp, sz, hasGlitter ? colorSpec : "glitter-gold");
+    }
+
     this._pushStroke(record);
     return record;
   }
@@ -888,7 +1059,7 @@ export class AirBrushEngine {
     return cleared;
   }
 
-  update(dt) {
+  update(dt, elapsedTime = 0) {
     for (let i = this.strokes.length - 1; i >= 0; i--) {
       const rec = this.strokes[i];
 
@@ -941,6 +1112,20 @@ export class AirBrushEngine {
 
         if (p >= 1) {
           rec.drips.splice(d, 1);
+        }
+      }
+
+      // 4. Real-time sparkling starlight glitter twinkle (faces camera + crisp mica glints!)
+      if (rec.glitters && rec.glitters.length > 0) {
+        for (let g = 0; g < rec.glitters.length; g++) {
+          const gl = rec.glitters[g];
+          const wave = 0.5 + 0.5 * Math.sin(elapsedTime * gl.speed + gl.phase);
+          const glint = Math.pow(wave, 3.2);
+          const scale = gl.baseSize * (0.58 + glint * 0.85);
+          gl.mesh.scale.setScalar(scale);
+          gl.mesh.quaternion.copy(this.camera.quaternion);
+          gl.mesh.rotateZ(gl.phase + elapsedTime * gl.spin);
+          gl.mesh.material.opacity = 0.35 + glint * 0.65;
         }
       }
     }

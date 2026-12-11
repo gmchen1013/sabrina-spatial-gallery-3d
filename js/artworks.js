@@ -108,6 +108,8 @@ export const PALETTE_SWATCHES = [
   { id: "apricot", label: "暖曦杏", hex: "#f2a568" },
   { id: "pearl", label: "珍珠白", hex: "#faf6ef" },
   { id: "rainbow", label: "流彩漸層", hex: "rainbow", special: "rainbow" },
+  { id: "glitter-gold", label: "✨ 香檳金亮粉", hex: "glitter-gold", special: "glitter-gold" },
+  { id: "glitter-aurora", label: "💎 銀河鑽光亮粉", hex: "glitter-aurora", special: "glitter-aurora" },
 ];
 
 export const PALETTE_GROUPS = [

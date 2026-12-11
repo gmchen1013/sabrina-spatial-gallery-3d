@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=5";
-import { SpatialSensorHub } from "./sensors.js?v=5";
-import { AirBrushEngine } from "./brushEngine.js?v=5";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=6";
+import { SpatialSensorHub } from "./sensors.js?v=6";
+import { AirBrushEngine } from "./brushEngine.js?v=6";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -135,6 +135,7 @@ class SabrinaSpatialGallery {
     this.brushMode = false;
     this.brushType = "acrylic"; // 'acrylic' | 'dots' | 'splash'
     this.brushSize = 1.0;       // 0.4 .. 2.0
+    this.glitterMode = false;   // ✨ 亮粉撒粉特效（可疊加於任意顏料）
     this.activeSwatch = PALETTE_SWATCHES[0].hex;
     this.paletteGroupIdx = 0;
     this.spectrumOpen = false;
@@ -787,6 +788,22 @@ class SabrinaSpatialGallery {
     }
   }
 
+  setGlitterMode(on, silent = false) {
+    this.glitterMode = Boolean(on);
+    const btn = document.getElementById("glitterToggleBtn");
+    if (btn) {
+      btn.classList.toggle("active", this.glitterMode);
+      btn.setAttribute("aria-pressed", String(this.glitterMode));
+    }
+    if (!silent) {
+      this.showToast(
+        this.glitterMode
+          ? "✨ 亮粉特效已開啟：任意顏色與筆觸皆會閃耀立體星光亮粉！"
+          : "已關閉額外亮粉疊加（仍可直接選取專屬亮粉色票）"
+      );
+    }
+  }
+
   setActiveColor(hex, customFromSpectrum = false) {
     this.activeSwatch = hex;
 
@@ -795,6 +812,10 @@ class SabrinaSpatialGallery {
     if (dot) {
       if (hex === "rainbow") {
         dot.style.background = "conic-gradient(#8a3d58, #e56a9f, #f2a568, #d6ad6e, #8b8ee6, #8a3d58)";
+      } else if (hex === "glitter-gold") {
+        dot.style.background = "radial-gradient(circle at 30% 30%, #fff9e6, #f5cf7a, #c8943e)";
+      } else if (hex === "glitter-aurora") {
+        dot.style.background = "radial-gradient(circle at 30% 30%, #ffffff, #ffd4ec, #b8ceff)";
       } else {
         dot.style.background = hex;
       }
@@ -810,7 +831,7 @@ class SabrinaSpatialGallery {
     if (specBtn) {
       specBtn.classList.toggle("active", customFromSpectrum || this.spectrumOpen);
       const ring = specBtn.querySelector(".spectrum-ring");
-      if (ring && hex !== "rainbow") {
+      if (ring && hex !== "rainbow" && hex !== "glitter-gold" && hex !== "glitter-aurora") {
         ring.style.background = hex;
       }
     }
@@ -878,11 +899,13 @@ class SabrinaSpatialGallery {
       this.setBrushSize(sizeSlider.value);
     }
 
-    // 3. Undo & Clear buttons
+    // 3. Undo, Clear & ✨ Glitter Overlay toggle
     const undoBtn = document.getElementById("brushUndoBtn");
     if (undoBtn) undoBtn.addEventListener("click", () => this.undoLastStroke());
     const studioClearBtn = document.getElementById("brushStudioClearBtn");
     if (studioClearBtn) studioClearBtn.addEventListener("click", () => this.clearPaintTrails());
+    const glitterBtn = document.getElementById("glitterToggleBtn");
+    if (glitterBtn) glitterBtn.addEventListener("click", () => this.setGlitterMode(!this.glitterMode));
 
     // 4. IG-Style 2D Color Spectrum Canvas (Horizontal Hue x Vertical White->Vivid->Black)
     const popover = document.getElementById("spectrumPopover");
@@ -1004,11 +1027,10 @@ class SabrinaSpatialGallery {
         group.swatches.forEach((sw) => {
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = `studio-swatch ${sw.special === "rainbow" ? "rainbow" : ""} ${
-            this.activeSwatch === sw.hex ? "active" : ""
-          }`;
+          const specialCls = sw.special ? sw.special : "";
+          btn.className = `studio-swatch ${specialCls} ${this.activeSwatch === sw.hex ? "active" : ""}`;
           btn.dataset.hex = sw.hex;
-          if (sw.special !== "rainbow") btn.style.background = sw.hex;
+          if (!sw.special) btn.style.background = sw.hex;
           btn.title = `${sw.label}（長按開啟全彩光譜）`;
           btn.setAttribute("aria-label", sw.label);
 
@@ -1218,6 +1240,7 @@ class SabrinaSpatialGallery {
           vx,
           vy,
           energy,
+          glitter: this.glitterMode,
         });
       },
       onAirSplash: ({ x, y, vx, vy, power }) => {
@@ -1228,6 +1251,7 @@ class SabrinaSpatialGallery {
           vx,
           vy,
           power,
+          glitter: this.glitterMode,
         });
       },
       onToast: (msg) => this.showToast(msg),
@@ -1344,9 +1368,10 @@ class SabrinaSpatialGallery {
     PALETTE_SWATCHES.forEach((sw, i) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = `swatch-btn ${sw.special === "rainbow" ? "rainbow" : ""} ${i === 0 ? "active" : ""}`;
+      const specialCls = sw.special ? sw.special : "";
+      b.className = `swatch-btn ${specialCls} ${i === 0 ? "active" : ""}`;
       b.dataset.hex = sw.hex;
-      if (sw.special !== "rainbow") b.style.background = sw.hex;
+      if (!sw.special) b.style.background = sw.hex;
       b.title = sw.label;
       b.addEventListener("click", () => {
         this.setActiveColor(sw.hex, false);
@@ -1559,17 +1584,21 @@ class SabrinaSpatialGallery {
         this.lastPointerNDC.set(nx, ny);
 
         if (this.brushType === "acrylic") {
-          this.brushEngine.beginLineStroke("pointer", nx, ny, this.activeSwatch, this.brushSize);
+          this.brushEngine.beginLineStroke("pointer", nx, ny, this.activeSwatch, this.brushSize, {
+            glitter: this.glitterMode,
+          });
         } else if (this.brushType === "dots") {
           this.brushEngine.beginDotStroke("pointer");
           this.brushEngine.spawnDotsBurst(nx, ny, this.activeSwatch, this.brushSize, {
             sourceId: "pointer",
             energy: 0.85,
+            glitter: this.glitterMode,
           });
           this.lastDotPaintTime = performance.now();
         } else if (this.brushType === "splash") {
           this.brushEngine.spawnSplashImpact(nx, ny, this.activeSwatch, this.brushSize, {
             power: 1.05,
+            glitter: this.glitterMode,
           });
           this.lastDotPaintTime = performance.now();
         }
@@ -1592,7 +1621,9 @@ class SabrinaSpatialGallery {
         this.lastPointerNDC.set(nx, ny);
 
         if (this.brushType === "acrylic") {
-          this.brushEngine.extendLineStroke("pointer", nx, ny, this.activeSwatch, this.brushSize);
+          this.brushEngine.extendLineStroke("pointer", nx, ny, this.activeSwatch, this.brushSize, {
+            glitter: this.glitterMode,
+          });
         } else if (this.brushType === "dots") {
           const now = performance.now();
           if (now - this.lastDotPaintTime > 52 && moveDist > 0.008) {
@@ -1602,6 +1633,7 @@ class SabrinaSpatialGallery {
               vx,
               vy,
               energy: Math.min(1.2, 0.55 + moveDist * 14),
+              glitter: this.glitterMode,
             });
           }
         } else if (this.brushType === "splash") {
@@ -1612,6 +1644,7 @@ class SabrinaSpatialGallery {
               vx,
               vy,
               power: Math.min(1.4, 0.9 + moveDist * 6),
+              glitter: this.glitterMode,
             });
           }
         }
@@ -1697,6 +1730,8 @@ class SabrinaSpatialGallery {
         document.getElementById("bgmToggleBtn").click();
       } else if (e.key.toLowerCase() === "b") {
         document.getElementById("brushToggleBtn").click();
+      } else if (e.key.toLowerCase() === "g" && this.brushMode) {
+        this.setGlitterMode(!this.glitterMode);
       } else if (e.key.toLowerCase() === "z" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         this.undoLastStroke();
       } else if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -1762,7 +1797,7 @@ class SabrinaSpatialGallery {
     // 1. Update kinetic dance-paint sculpture, shimmer particles & 3D multi-brush strokes
     this._updateDanceRibbons(t, s.audioBass, s.audioMid, s.motionEnergy);
     this._updateShimmerParticles(dt, t, s.audioOverall, s.motionEnergy);
-    this.brushEngine.update(dt);
+    this.brushEngine.update(dt, t);
 
     // 2. Sabrina 3-Gesture Air Painting: ☝️ Index finger continuous line + luminous Air Cursor
     const airCursor = document.getElementById("airCursor");
@@ -1775,10 +1810,14 @@ class SabrinaSpatialGallery {
         const tipNDCX = s.indexTipX * 2 - 1;
         const tipNDCY = -(s.indexTipY * 2 - 1);
         if (!this.isHandLineDrawing) {
-          this.brushEngine.beginLineStroke("hand", tipNDCX, tipNDCY, this.activeSwatch, this.brushSize);
+          this.brushEngine.beginLineStroke("hand", tipNDCX, tipNDCY, this.activeSwatch, this.brushSize, {
+            glitter: this.glitterMode,
+          });
           this.isHandLineDrawing = true;
         } else {
-          this.brushEngine.extendLineStroke("hand", tipNDCX, tipNDCY, this.activeSwatch, this.brushSize);
+          this.brushEngine.extendLineStroke("hand", tipNDCX, tipNDCY, this.activeSwatch, this.brushSize, {
+            glitter: this.glitterMode,
+          });
         }
       } else if (this.isHandLineDrawing) {
         this.brushEngine.endLineStroke("hand");
@@ -1796,7 +1835,11 @@ class SabrinaSpatialGallery {
               ? "#ffe0a3"
               : this.activeSwatch === "rainbow"
                 ? "#e56a9f"
-                : this.activeSwatch;
+                : this.activeSwatch === "glitter-gold"
+                  ? "#f5cf7a"
+                  : this.activeSwatch === "glitter-aurora"
+                    ? "#d8c8ff"
+                    : this.activeSwatch;
           airCursorRing.style.borderColor = ringColor;
           airCursorRing.style.color = ringColor;
         }
