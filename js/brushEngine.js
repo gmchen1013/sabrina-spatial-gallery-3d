@@ -88,63 +88,118 @@ function sampleSabrinaSpectrum(phase, target = new THREE.Color()) {
   return target.copy(SABRINA_SPECTRUM[idx]).lerp(SABRINA_SPECTRUM[next], frac);
 }
 
-// Procedural watercolor-acrylic brushstroke ribbon texture (feathered edges + bristle streaks)
-function createAcrylicRibbonTexture() {
+// Procedural Heavy-Body Impasto Acrylic Oil Brush textures (Opaque Creamy Albedo + Deep Bristle Relief BumpMap)
+function createImpastoStrokeTextures() {
   const w = 256;
   const h = 128;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext("2d");
 
+  // 1. Creamy opaque acrylic paint albedo + subtle bristle-edge alpha
+  const colCanvas = document.createElement("canvas");
+  colCanvas.width = w;
+  colCanvas.height = h;
+  const ctx = colCanvas.getContext("2d");
   ctx.clearRect(0, 0, w, h);
 
-  // Soft watercolor vertical body gradient (rich center, feathered edges)
-  const vGrad = ctx.createLinearGradient(0, 0, 0, h);
-  vGrad.addColorStop(0.0, "rgba(255,255,255,0)");
-  vGrad.addColorStop(0.14, "rgba(255,255,255,0.42)");
-  vGrad.addColorStop(0.28, "rgba(255,255,255,0.88)");
-  vGrad.addColorStop(0.5, "rgba(255,255,255,0.98)");
-  vGrad.addColorStop(0.72, "rgba(255,255,255,0.88)");
-  vGrad.addColorStop(0.86, "rgba(255,255,255,0.42)");
-  vGrad.addColorStop(1.0, "rgba(255,255,255,0)");
-  ctx.fillStyle = vGrad;
+  // Solid, rich, opaque acrylic body (no washed-out watercolor fade!)
+  const bodyGrad = ctx.createLinearGradient(0, 0, 0, h);
+  bodyGrad.addColorStop(0.0, "rgba(232,232,232,0)");
+  bodyGrad.addColorStop(0.06, "rgba(244,244,244,0.92)");
+  bodyGrad.addColorStop(0.14, "rgba(255,255,255,1)");
+  bodyGrad.addColorStop(0.5, "rgba(255,255,255,1)");
+  bodyGrad.addColorStop(0.86, "rgba(255,255,255,1)");
+  bodyGrad.addColorStop(0.94, "rgba(244,244,244,0.92)");
+  bodyGrad.addColorStop(1.0, "rgba(232,232,232,0)");
+  ctx.fillStyle = bodyGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle horizontal acrylic bristle striations for painterly tactility
-  for (let i = 0; i < 48; i++) {
-    const y = h * (0.12 + Math.random() * 0.76);
-    const alpha = 0.08 + Math.random() * 0.16;
-    ctx.strokeStyle = i % 3 === 0 ? `rgba(255,255,255,${alpha})` : `rgba(215,210,220,${alpha * 0.65})`;
-    ctx.lineWidth = 1 + Math.random() * 2.4;
+  // Painterly hog-bristle / palette-knife creamy tone striations (fully opaque)
+  for (let i = 0; i < 65; i++) {
+    const y = h * (0.07 + Math.random() * 0.86);
+    const bright = i % 3 === 0 ? 255 : Math.floor(218 + Math.random() * 28);
+    ctx.strokeStyle = `rgba(${bright},${bright},${bright},${0.35 + Math.random() * 0.4})`;
+    ctx.lineWidth = 1.4 + Math.random() * 3.6;
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.bezierCurveTo(
       w * 0.33,
-      y + (Math.random() - 0.5) * 4,
+      y + (Math.random() - 0.5) * 3.5,
       w * 0.66,
-      y + (Math.random() - 0.5) * 4,
+      y + (Math.random() - 0.5) * 3.5,
       w,
       y
     );
     ctx.stroke();
   }
 
-  // Slight organic pigment edge pooling (classic watercolor border)
-  ctx.strokeStyle = "rgba(255,255,255,0.32)";
-  ctx.lineWidth = 3;
+  // Thick creamy specular ridge highlights near outer edges (pushed-up oil paint walls)
+  ctx.strokeStyle = "rgba(255,255,255,0.75)";
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.moveTo(0, h * 0.2);
-  ctx.lineTo(w, h * 0.2);
-  ctx.moveTo(0, h * 0.8);
-  ctx.lineTo(w, h * 0.8);
+  ctx.moveTo(0, h * 0.16);
+  ctx.lineTo(w, h * 0.16);
+  ctx.moveTo(0, h * 0.84);
+  ctx.lineTo(w, h * 0.84);
   ctx.stroke();
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const colorTex = new THREE.CanvasTexture(colCanvas);
+  colorTex.wrapS = THREE.RepeatWrapping;
+  colorTex.wrapT = THREE.ClampToEdgeWrapping;
+  colorTex.colorSpace = THREE.SRGBColorSpace;
+
+  // 2. High-relief Impasto Bristle & Palette-Knife BumpMap
+  const bumpCanvas = document.createElement("canvas");
+  bumpCanvas.width = w;
+  bumpCanvas.height = h;
+  const bctx = bumpCanvas.getContext("2d");
+
+  // Base pillow profile (higher at center & outer impasto ridges, lower at very edges)
+  const bumpGrad = bctx.createLinearGradient(0, 0, 0, h);
+  bumpGrad.addColorStop(0.0, "#101010");
+  bumpGrad.addColorStop(0.16, "#efefef"); // Thick pushed-up paint ridge!
+  bumpGrad.addColorStop(0.32, "#a8a8a8");
+  bumpGrad.addColorStop(0.5, "#dcdcdc");  // Plump center crown
+  bumpGrad.addColorStop(0.68, "#a8a8a8");
+  bumpGrad.addColorStop(0.84, "#efefef"); // Thick pushed-up paint ridge!
+  bumpGrad.addColorStop(1.0, "#101010");
+  bctx.fillStyle = bumpGrad;
+  bctx.fillRect(0, 0, w, h);
+
+  // Deep carved bristle grooves & thick impasto paint beads along the stroke
+  for (let i = 0; i < 95; i++) {
+    const y = h * (0.06 + Math.random() * 0.88);
+    const isGroove = i % 2 === 0;
+    const shade = isGroove ? Math.floor(45 + Math.random() * 55) : Math.floor(215 + Math.random() * 40);
+    bctx.strokeStyle = `rgba(${shade},${shade},${shade},${0.45 + Math.random() * 0.4})`;
+    bctx.lineWidth = 1.2 + Math.random() * 3.8;
+    bctx.beginPath();
+    bctx.moveTo(0, y);
+    bctx.bezierCurveTo(
+      w * 0.35,
+      y + (Math.random() - 0.5) * 3,
+      w * 0.65,
+      y + (Math.random() - 0.5) * 3,
+      w,
+      y
+    );
+    bctx.stroke();
+  }
+
+  // Subtle organic palette-knife cross ripples
+  for (let i = 0; i < 40; i++) {
+    const x = Math.random() * w;
+    const y = h * (0.15 + Math.random() * 0.7);
+    const shade = Math.random() < 0.5 ? 245 : 70;
+    bctx.fillStyle = `rgba(${shade},${shade},${shade},0.22)`;
+    bctx.beginPath();
+    bctx.ellipse(x, y, 6 + Math.random() * 14, 3 + Math.random() * 6, 0, 0, Math.PI * 2);
+    bctx.fill();
+  }
+
+  const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+  bumpTex.wrapS = THREE.RepeatWrapping;
+  bumpTex.wrapT = THREE.ClampToEdgeWrapping;
+
+  return { colorTex, bumpTex };
 }
 
 // Procedural soft watercolor-acrylic dot sprite texture
@@ -288,17 +343,20 @@ export class AirBrushEngine {
     this.scene.add(this.rootGroup);
 
     // Shared cached textures & unit geometries (keeps GPU memory super lean)
-    this.ribbonTex = createAcrylicRibbonTexture();
+    const impasto = createImpastoStrokeTextures();
+    this.ribbonTex = impasto.colorTex;
+    this.ribbonBumpTex = impasto.bumpTex;
     this.dotTex = createSoftDotTexture();
     this.glitterTex = createGlitterSparkleTexture();
     this.splashTextures = [1, 2, 3, 4].map((s) => createSplashTexture(s));
-    this.unitSphereGeo = new THREE.SphereGeometry(1, 10, 10);
+    this.unitSphereGeo = new THREE.SphereGeometry(1, 12, 12);
     this.unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
 
     // Atomic stroke records for permanent persistence + Undo + Clear
     this.strokes = [];
     this.maxStrokes = 85;
     this.rainbowPhase = 0;
+    this.strokeLayerSeq = 0;
 
     // Active continuous line strokes keyed by source id ('pointer' | 'hand')
     this.activeLines = new Map();
@@ -423,33 +481,38 @@ export class AirBrushEngine {
   }
 
   // ==========================================================================
-  // 1. 壓克力水彩筆（Continuous 3D Calligraphic Ribbon Stroke）
-  //    Pre-allocated fixed WebGL buffers + setDrawRange for 100% reliable 60fps
-  //    rendering across iOS Safari, Android Chrome, and Desktop WebGL!
+  // 1. 厚塗壓克力油畫筆（Sculpted 3D Heavy-Body Impasto Oil Brush）
+  //    5-column 3D arched pillow cross-section + high-relief bristle bumpMap
+  //    + glossy acrylic clearcoat + opaque rich layering (zero washed-out fade!)
   // ==========================================================================
   _createRibbonSegmentMesh(rec) {
-    const maxPts = 480;
-    const maxVerts = maxPts * 2;
-    const maxTris = (maxPts - 1) * 2;
+    const cols = 5; // 5 cross-section vertices -> true 3D raised impasto ridges & pillow crown!
+    const maxPts = 360;
+    const maxVerts = maxPts * cols;
+    const maxQuads = (maxPts - 1) * (cols - 1);
 
     const positions = new Float32Array(maxVerts * 3);
     const normals = new Float32Array(maxVerts * 3);
     const uvs = new Float32Array(maxVerts * 2);
     const colors = rec.isRainbow ? new Float32Array(maxVerts * 3) : null;
-    const indices = new Uint16Array(maxTris * 3);
+    const indices = new Uint16Array(maxQuads * 6);
 
+    let o = 0;
     for (let i = 0; i < maxPts - 1; i++) {
-      const a = i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      const o = i * 6;
-      indices[o] = a;
-      indices[o + 1] = b;
-      indices[o + 2] = c;
-      indices[o + 3] = b;
-      indices[o + 4] = d;
-      indices[o + 5] = c;
+      const rowA = i * cols;
+      const rowB = (i + 1) * cols;
+      for (let c = 0; c < cols - 1; c++) {
+        const a = rowA + c;
+        const b = rowA + c + 1;
+        const d = rowB + c;
+        const e = rowB + c + 1;
+        indices[o++] = a;
+        indices[o++] = b;
+        indices[o++] = d;
+        indices[o++] = b;
+        indices[o++] = e;
+        indices[o++] = d;
+      }
     }
 
     const geo = new THREE.BufferGeometry();
@@ -479,6 +542,7 @@ export class AirBrushEngine {
     return {
       geo,
       mesh,
+      cols,
       maxPts,
       positions,
       normals,
@@ -493,7 +557,11 @@ export class AirBrushEngine {
     const hasGlitter = Boolean(options.glitter) || this._isPureGlitter(colorSpec);
     const pureGlitter = this._isPureGlitter(colorSpec);
 
-    const startPt = this._projectNDC(ndcX, ndcY, 0);
+    // Subtle physical impasto layer stacking so newer thick oil strokes sit on top of older ones!
+    this.strokeLayerSeq = (this.strokeLayerSeq + 1) % 36;
+    const layerDepthOffset = -this.strokeLayerSeq * 0.005;
+
+    const startPt = this._projectNDC(ndcX, ndcY, layerDepthOffset);
     this.camera.getWorldDirection(this._camDir);
     const normal = this._camDir.clone().negate().normalize();
 
@@ -503,25 +571,31 @@ export class AirBrushEngine {
       ? new THREE.Color("#ffffff")
       : pureGlitter
         ? colorSpec === "glitter-gold"
-          ? new THREE.Color("#f0c975")
-          : new THREE.Color("#e8d9f8")
+          ? new THREE.Color("#e8bc66")
+          : new THREE.Color("#ded0f5")
         : new THREE.Color(colorSpec);
 
-    const mat = new THREE.MeshStandardMaterial({
+    // Rich opaque heavy-body acrylic oil paint material with clearcoat gloss & deep bristle relief!
+    const mat = new THREE.MeshPhysicalMaterial({
       color: baseCol,
-      emissive: isRainbow ? new THREE.Color("#52364d") : baseCol.clone().multiplyScalar(hasGlitter ? 0.78 : 0.62),
-      emissiveIntensity: hasGlitter ? 0.96 : 0.78,
+      emissive: isRainbow ? new THREE.Color("#2b1c29") : baseCol.clone().multiplyScalar(hasGlitter ? 0.36 : 0.24),
+      emissiveIntensity: hasGlitter ? 0.72 : 0.52,
       map: this.ribbonTex,
+      bumpMap: this.ribbonBumpTex,
+      bumpScale: 0.085,
       vertexColors: isRainbow,
-      roughness: hasGlitter ? 0.14 : 0.24,
-      metalness: pureGlitter ? 0.82 : hasGlitter ? 0.48 : 0.14,
+      roughness: hasGlitter ? 0.18 : 0.28,
+      metalness: pureGlitter ? 0.72 : hasGlitter ? 0.32 : 0.06,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.2,
       transparent: true,
-      opacity: pureGlitter ? 0.68 : 0.94,
+      opacity: pureGlitter ? 0.88 : 1.0,
+      alphaTest: 0.14,
       side: THREE.DoubleSide,
-      depthWrite: false,
+      depthWrite: true,
     });
 
-    const baseWidth = 0.06 + sizeScale * 0.095; // Crisp, expressive painterly width
+    const baseWidth = 0.072 + sizeScale * 0.11; // Generous heavy-body oil brushstroke width
 
     const record = {
       group,
@@ -541,6 +615,7 @@ export class AirBrushEngine {
       hasGlitter,
       pureGlitter,
       baseWidth,
+      layerDepthOffset,
       normal,
       activeSeg: null,
       totalLen: 0,
@@ -551,24 +626,30 @@ export class AirBrushEngine {
     const seg = this._createRibbonSegmentMesh(record);
     seg.points.push({
       pos: startPt,
-      width: baseWidth * 0.52,
+      width: baseWidth * 0.68,
       color: this._resolveColor(colorSpec, 0, 0),
     });
     record.activeSeg = seg;
 
-    // Soft round watercolor start dab so even a quick tap leaves an artistic dot
-    const dabMat = new THREE.MeshBasicMaterial({
-      color: this._resolveColor(colorSpec, 0, 0),
-      map: this.dotTex,
+    // Sculpted 3D thick acrylic dollop at start point (not a faint flat watercolor dot!)
+    const dabCol = this._resolveColor(colorSpec, 0, 0);
+    const dabMat = new THREE.MeshPhysicalMaterial({
+      color: dabCol,
+      emissive: dabCol.clone().multiplyScalar(0.24),
+      emissiveIntensity: 0.52,
+      bumpMap: this.ribbonBumpTex,
+      bumpScale: 0.055,
+      roughness: 0.26,
+      metalness: pureGlitter ? 0.7 : 0.06,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.2,
       transparent: true,
-      opacity: pureGlitter ? 0.6 : 0.88,
-      depthWrite: false,
-      side: THREE.DoubleSide,
+      opacity: pureGlitter ? 0.9 : 1.0,
     });
-    const dab = new THREE.Mesh(this.unitPlaneGeo, dabMat);
-    dab.position.copy(startPt);
+    const dab = new THREE.Mesh(this.unitSphereGeo, dabMat);
+    dab.position.copy(startPt).addScaledVector(normal, baseWidth * 0.06);
     dab.quaternion.copy(this.camera.quaternion);
-    dab.scale.setScalar(baseWidth * 0.95);
+    dab.scale.set(baseWidth * 0.42, baseWidth * 0.42, baseWidth * 0.16);
     group.add(dab);
     record.ownedMaterials.push(dabMat);
 
@@ -598,7 +679,7 @@ export class AirBrushEngine {
     }
 
     let seg = rec.activeSeg;
-    const pt = this._projectNDC(ndcX, ndcY, 0);
+    const pt = this._projectNDC(ndcX, ndcY, rec.layerDepthOffset || 0);
     const prev = seg.points[seg.points.length - 1];
     const dist = pt.distanceTo(prev.pos);
     if (dist < 0.016) return rec; // Ignore micro jitter
@@ -608,15 +689,15 @@ export class AirBrushEngine {
     rec.lastTime = now;
     const speed = dist / dt; // world units / sec
 
-    // Calligraphic speed-sensitive thickness: slower = richer impasto, faster = sleek tapered stroke
-    const speedFactor = THREE.MathUtils.clamp(1.26 - speed * 0.12, 0.48, 1.3);
+    // Heavy-body oil brush dynamics: slower = thick bold impasto load, faster = expressive drag
+    const speedFactor = THREE.MathUtils.clamp(1.24 - speed * 0.1, 0.58, 1.28);
     const targetWidth = rec.baseWidth * speedFactor;
-    const smoothWidth = prev.width + (targetWidth - prev.width) * 0.44;
+    const smoothWidth = prev.width + (targetWidth - prev.width) * 0.42;
 
     // Adaptive midpoint subdivision for silky smooth curves on fast sweeps
     const steps = Math.min(5, Math.max(1, Math.ceil(dist / 0.065)));
     for (let s = 1; s <= steps; s++) {
-      // Seamlessly chain a new ribbon segment if the current fixed buffer nears capacity
+      // Seamlessly chain a new sculpted segment if the current fixed buffer nears capacity
       if (seg.points.length >= seg.maxPts - 2) {
         this._syncRibbonSegment(rec, seg, false);
         const carryPt = seg.points[seg.points.length - 1];
@@ -632,7 +713,6 @@ export class AirBrushEngine {
 
       const t = s / steps;
       const interpPos = prev.pos.clone().lerp(pt, t);
-      interpPos.addScaledVector(rec.normal, (Math.random() - 0.5) * 0.0025);
       const w = THREE.MathUtils.lerp(prev.width, smoothWidth, t);
 
       rec.totalLen += dist / steps;
@@ -643,29 +723,35 @@ export class AirBrushEngine {
       seg.points.push({ pos: interpPos, width: w, color: col });
     }
 
-    // Glitter starlight flecks along stroke!
+    // Glitter starlight flecks resting cleanly on top of the thick acrylic ridge!
     if (rec.hasGlitter) {
       const sparkleCount = rec.pureGlitter ? 3 : 2;
       for (let g = 0; g < sparkleCount; g++) {
-        const sp = pt.clone().add(
-          new THREE.Vector3(
-            (Math.random() - 0.5) * rec.baseWidth * 1.4,
-            (Math.random() - 0.5) * rec.baseWidth * 1.4,
-            (Math.random() - 0.5) * 0.06
-          )
-        );
+        const sp = pt
+          .clone()
+          .addScaledVector(rec.normal, rec.baseWidth * 0.24)
+          .add(
+            new THREE.Vector3(
+              (Math.random() - 0.5) * rec.baseWidth * 1.2,
+              (Math.random() - 0.5) * rec.baseWidth * 1.2,
+              (Math.random() - 0.5) * 0.04
+            )
+          );
         const sz = (0.036 + Math.random() * 0.072) * (0.72 + sizeScale * 0.42);
         this._spawnGlitterSparkle(rec, sp, sz, rec.colorSpec);
       }
-    } else if (Math.random() < 0.22) {
-      const sp = pt.clone().add(
-        new THREE.Vector3(
-          (Math.random() - 0.5) * rec.baseWidth * 1.05,
-          (Math.random() - 0.5) * rec.baseWidth * 1.05,
-          (Math.random() - 0.5) * 0.04
-        )
-      );
-      this._spawnGlitterSparkle(rec, sp, 0.03 + Math.random() * 0.03, "glitter-gold");
+    } else if (Math.random() < 0.18) {
+      const sp = pt
+        .clone()
+        .addScaledVector(rec.normal, rec.baseWidth * 0.22)
+        .add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * rec.baseWidth * 0.95,
+            (Math.random() - 0.5) * rec.baseWidth * 0.95,
+            (Math.random() - 0.5) * 0.03
+          )
+        );
+      this._spawnGlitterSparkle(rec, sp, 0.028 + Math.random() * 0.026, "glitter-gold");
     }
 
     this._syncRibbonSegment(rec, seg, false);
@@ -687,10 +773,21 @@ export class AirBrushEngine {
     const n = pts.length;
     if (n < 2) return;
 
-    const { positions, normals, uvs, colors, geo } = seg;
+    const { positions, normals, uvs, colors, geo, cols } = seg;
     const nx = rec.normal.x;
     const ny = rec.normal.y;
     const nz = rec.normal.z;
+
+    // 5-column sculpted thick-impasto cross-section profile:
+    // [sideRatio, reliefHeightRatio, normalSideWeight, normalUpWeight, uvV]
+    // Raised outer ridges + plump center crown = authentic palette-knife / oil-brush volume!
+    const PROFILE = [
+      [-1.0, 0.0, -0.82, 0.57, 0.0],
+      [-0.6, 0.94, -0.34, 0.94, 0.22],
+      [0.0, 1.0, 0.0, 1.0, 0.5],
+      [0.6, 0.94, 0.34, 0.94, 0.78],
+      [1.0, 0.0, 0.82, 0.57, 1.0],
+    ];
 
     const tangent = new THREE.Vector3();
     const side = new THREE.Vector3();
@@ -709,52 +806,54 @@ export class AirBrushEngine {
       tangent.normalize();
 
       if (i > 0) {
-        accumU += cur.pos.distanceTo(pts[i - 1].pos) * 1.5;
+        accumU += cur.pos.distanceTo(pts[i - 1].pos) * 1.45;
       }
 
-      // Ribbon width vector perpendicular to stroke tangent & camera-facing plane normal
       side.crossVectors(tangent, rec.normal);
       if (side.lengthSq() < 1e-6) side.set(0, 1, 0);
       side.normalize();
 
-      // Natural entry & exit brush tip taper
+      // Gentle creamy brush entry/exit taper (keeps bold body instead of needle-thin ends)
       let taper = 1.0;
-      if (i < 3) taper *= 0.42 + (i / 3) * 0.58;
-      if (taperEnd && i > n - 4) {
+      if (i < 2) taper *= 0.65 + (i / 2) * 0.35;
+      if (taperEnd && i > n - 3) {
         const rem = n - 1 - i;
-        taper *= 0.3 + (rem / 3) * 0.7;
+        taper *= 0.45 + (rem / 2) * 0.55;
       }
       const halfW = cur.width * 0.5 * taper;
+      // Real 3D sculptural impasto thickness (height off the canvas plane!)
+      const ridgeH = halfW * 0.44;
 
-      const vi = i * 6;
-      positions[vi] = cur.pos.x - side.x * halfW;
-      positions[vi + 1] = cur.pos.y - side.y * halfW;
-      positions[vi + 2] = cur.pos.z - side.z * halfW;
+      for (let c = 0; c < cols; c++) {
+        const [sRatio, hRatio, nSideW, nUpW, uvV] = PROFILE[c];
+        const vIdx = i * cols + c;
+        const p3 = vIdx * 3;
+        const u2 = vIdx * 2;
 
-      positions[vi + 3] = cur.pos.x + side.x * halfW;
-      positions[vi + 4] = cur.pos.y + side.y * halfW;
-      positions[vi + 5] = cur.pos.z + side.z * halfW;
+        const sw = sRatio * halfW;
+        const nh = hRatio * ridgeH;
 
-      normals[vi] = nx;
-      normals[vi + 1] = ny;
-      normals[vi + 2] = nz;
-      normals[vi + 3] = nx;
-      normals[vi + 4] = ny;
-      normals[vi + 5] = nz;
+        positions[p3] = cur.pos.x + side.x * sw + nx * nh;
+        positions[p3 + 1] = cur.pos.y + side.y * sw + ny * nh;
+        positions[p3 + 2] = cur.pos.z + side.z * sw + nz * nh;
 
-      const ui = i * 4;
-      uvs[ui] = accumU;
-      uvs[ui + 1] = 0;
-      uvs[ui + 2] = accumU;
-      uvs[ui + 3] = 1;
+        // Analytic curved 3D pillow normal for rich specular highlights along the paint ridges
+        let nnx = side.x * nSideW + nx * nUpW;
+        let nny = side.y * nSideW + ny * nUpW;
+        let nnz = side.z * nSideW + nz * nUpW;
+        const nLen = Math.hypot(nnx, nny, nnz) || 1;
+        normals[p3] = nnx / nLen;
+        normals[p3 + 1] = nny / nLen;
+        normals[p3 + 2] = nnz / nLen;
 
-      if (colors) {
-        colors[vi] = cur.color.r;
-        colors[vi + 1] = cur.color.g;
-        colors[vi + 2] = cur.color.b;
-        colors[vi + 3] = cur.color.r;
-        colors[vi + 4] = cur.color.g;
-        colors[vi + 5] = cur.color.b;
+        uvs[u2] = accumU;
+        uvs[u2 + 1] = uvV;
+
+        if (colors) {
+          colors[p3] = cur.color.r;
+          colors[p3 + 1] = cur.color.g;
+          colors[p3 + 2] = cur.color.b;
+        }
       }
     }
 
@@ -764,7 +863,7 @@ export class AirBrushEngine {
     if (colors && geo.attributes.color) {
       geo.attributes.color.needsUpdate = true;
     }
-    geo.setDrawRange(0, (n - 1) * 6);
+    geo.setDrawRange(0, (n - 1) * (cols - 1) * 6);
   }
 
   // ==========================================================================
@@ -1144,7 +1243,11 @@ export class AirBrushEngine {
         const k = Math.max(0, 1 - rec.clearProgress);
         rec.group.position.y += dt * 0.24;
         rec.ownedMaterials.forEach((m) => {
-          if (m._baseOpacity === undefined) m._baseOpacity = m.opacity;
+          if (m._baseOpacity === undefined) {
+            m._baseOpacity = m.opacity;
+            m.depthWrite = false;
+            m.alphaTest = 0;
+          }
           m.opacity = m._baseOpacity * k;
         });
         if (rec.clearProgress >= 1) {

@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=7";
-import { SpatialSensorHub } from "./sensors.js?v=7";
-import { AirBrushEngine } from "./brushEngine.js?v=7";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=8";
+import { SpatialSensorHub } from "./sensors.js?v=8";
+import { AirBrushEngine } from "./brushEngine.js?v=8";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -771,7 +771,7 @@ class SabrinaSpatialGallery {
       btn.classList.toggle("active", btn.dataset.brush === type);
     });
     const labels = {
-      acrylic: "🖌️ 壓克力水彩筆：滑動繪製連續立體彩帶線條",
+      acrylic: "🖌️ 壓克力油畫筆：濃郁不透明厚塗＋3D 立體浮雕光澤筆觸",
       dots: "✨ 潑灑點點：輕點或滑動灑出霧光顏料與金粉",
       splash: "💥 潑漆 Splash：點擊或輕甩畫面，體驗飛射砸開＋自然垂滴",
     };
@@ -1354,7 +1354,7 @@ class SabrinaSpatialGallery {
           drawer.classList.add("collapsed");
           syncDrawerBtn();
         }
-        this.showToast("🎨 空中創作模式已開啟：單指畫水彩線 · 雙指轉視角 · 鏡頭支援比1／輕甩點點／握拳丟出潑漆");
+        this.showToast("🎨 空中創作模式已開啟：單指厚塗油畫 · 雙指轉視角 · 鏡頭支援比1／輕甩點點／握拳丟出潑漆");
       }
       this._syncPaintClearUI();
     };

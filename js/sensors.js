@@ -470,8 +470,8 @@ export class SpatialSensorHub {
           this.state.paintState = "line";
           this.state.airCursorX = this.smoothTipX;
           this.state.airCursorY = this.smoothTipY;
-          this.state.paintLabel = "☝️ 壓克力水彩畫線中";
-          this.state.handGestureLabel = "☝️ 比 1 畫水彩線條";
+          this.state.paintLabel = "☝️ 壓克力油畫厚塗中";
+          this.state.handGestureLabel = "☝️ 比 1 畫厚塗油畫";
         } else {
           // Not fist, not firing splash, not pointing
           this.fistStartTime = 0;

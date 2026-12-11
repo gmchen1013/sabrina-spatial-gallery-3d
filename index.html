@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Noto+Sans+TC:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=7" />
+  <link rel="stylesheet" href="./css/style.css?v=8" />
 
   <script type="importmap">
     {
@@ -93,7 +93,7 @@
         </div>
         <p class="sensor-desc">
           <strong>導覽模式：</strong>🖐️ 張掌轉 360° · 🤏 捏合縮放 · 👈/👉 停留切畫 · ✊ 握拳切全景<br/>
-          <strong>潑畫模式：</strong>☝️ 比 1 畫水彩線 · 🤏 輕甩點點 · ✊→🖐️ 握拳丟出砸潑漆
+          <strong>潑畫模式：</strong>☝️ 比 1 畫厚塗油畫 · 🤏 輕甩點點 · ✊→🖐️ 握拳丟出砸潑漆
         </p>
         <div class="webcam-stage">
           <canvas id="webcamPreview" width="240" height="180"></canvas>
@@ -160,7 +160,7 @@
           <button type="button" class="mini-btn" id="clearBrushBtn">清除潑畫 (C)</button>
         </div>
         <p class="sensor-desc">
-          觸碰畫連續壓克力水彩線條，雙指旋轉視角；鏡頭模式下支援 <strong>☝️ 畫線 / 🤏 輕甩點點 / ✊→🖐️ 丟出潑漆</strong>。開啟後下方會浮出完整畫筆與 IG 風格光譜色盤。
+          觸碰畫濃郁厚塗壓克力油畫立體筆觸，雙指旋轉視角；鏡頭模式下支援 <strong>☝️ 油畫線 / 🤏 輕甩點點 / ✊→🖐️ 丟出潑漆</strong>。開啟後下方會浮出完整畫筆、亮粉與 IG 風格光譜色盤。
         </p>
         <div class="swatch-row" id="swatchRow" aria-label="選擇顏料色票"></div>
         <button type="button" class="mini-btn" id="drawerBrushToggle" style="width:100%;">開啟潑畫模式</button>
@@ -208,8 +208,8 @@
     <!-- 第一排：三種筆觸 + 粗細滑桿 + 復原 / 清除 -->
     <div class="studio-row studio-tools-row">
       <div class="brush-type-group" role="group" aria-label="選擇筆觸類型">
-        <button type="button" class="studio-chip active" data-brush="acrylic" title="壓克力水彩筆（連續立體彩帶線條）">
-          <span>🖌️</span><span>水彩筆</span>
+        <button type="button" class="studio-chip active" data-brush="acrylic" title="壓克力油畫筆（濃郁厚塗立體浮雕筆觸）">
+          <span>🖌️</span><span>油畫筆</span>
         </button>
         <button type="button" class="studio-chip" data-brush="dots" title="潑灑點點（霧光微粒與金粉）">
           <span>✨</span><span>點點</span>
@@ -289,6 +289,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=7"></script>
+  <script type="module" src="./js/main.js?v=8"></script>
 </body>
 </html>
