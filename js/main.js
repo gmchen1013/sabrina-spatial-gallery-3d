@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=9";
-import { SpatialSensorHub } from "./sensors.js?v=9";
-import { AirBrushEngine } from "./brushEngine.js?v=9";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=10";
+import { SpatialSensorHub } from "./sensors.js?v=10";
+import { AirBrushEngine } from "./brushEngine.js?v=10";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -730,7 +730,7 @@ class SabrinaSpatialGallery {
 
   _syncControlsForBrushMode() {
     if (!this.controls) return;
-    if (!this.brushMode) {
+    if (!this.brushMode || this.brushType === "orbit") {
       this.controls.enabled = true;
       this.controls.mouseButtons = {
         LEFT: THREE.MOUSE.ROTATE,
@@ -764,18 +764,31 @@ class SabrinaSpatialGallery {
     }
   }
 
-  setBrushType(type) {
-    if (!["acrylic", "dots", "splash"].includes(type)) return;
+  setBrushType(type, silent = false) {
+    if (!["acrylic", "dots", "splash", "orbit"].includes(type)) return;
     this.brushType = type;
     document.querySelectorAll("[data-brush]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.brush === type);
     });
-    const labels = {
-      acrylic: "🖌️ 壓克力油畫筆：濃郁不透明厚塗＋3D 立體浮雕光澤筆觸",
-      dots: "✨ 潑灑點點：輕點或滑動灑出霧光顏料與金粉",
-      splash: "💥 潑漆 Splash：點擊或輕甩畫面，體驗飛射砸開＋自然垂滴",
-    };
-    this.showToast(labels[type]);
+    const isOrbit = type === "orbit";
+    this.mount.classList.toggle("brush-mode", this.brushMode && !isOrbit);
+    if (this.brushMode) {
+      if (isOrbit && this.isHandLineDrawing) {
+        this.brushEngine.endLineStroke("hand");
+        this.isHandLineDrawing = false;
+      }
+      this.sensors.setPaintingMode(!isOrbit);
+      this._syncControlsForBrushMode();
+    }
+    if (!silent) {
+      const labels = {
+        acrylic: "🖌️ 壓克力油畫筆：濃郁不透明厚塗＋3D 立體浮雕光澤筆觸",
+        dots: "✨ 潑灑點點：輕點或滑動灑出霧光顏料與金粉",
+        splash: "💥 潑漆 Splash：點擊或輕甩畫面，體驗飛射砸開＋自然垂滴",
+        orbit: "🧭 轉視角模式：單指拖曳或張掌手勢自由挪動 3D 藝廊，換角度後再點畫筆繼續揮灑！",
+      };
+      this.showToast(labels[type]);
+    }
   }
 
   setBrushSize(val) {
@@ -1311,6 +1324,7 @@ class SabrinaSpatialGallery {
     const syncDrawerBtn = () => {
       const isOpen = !drawer.classList.contains("collapsed");
       sensorToggleBtn.classList.toggle("active", isOpen);
+      document.body.classList.toggle("drawer-open", isOpen);
     };
     sensorToggleBtn.addEventListener("click", () => {
       drawer.classList.toggle("collapsed");
@@ -1331,8 +1345,12 @@ class SabrinaSpatialGallery {
     const setBrushMode = (on) => {
       this.brushMode = on;
       this.touchOrbitOverride = false;
+      if (on && this.brushType === "orbit") {
+        this.setBrushType("acrylic", true);
+      }
+      const isOrbitSubmode = on && this.brushType === "orbit";
       brushBtn.classList.toggle("active", on);
-      this.mount.classList.toggle("brush-mode", on);
+      this.mount.classList.toggle("brush-mode", on && !isOrbitSubmode);
       document.body.classList.toggle("brush-active", on);
       if (brushStudio) brushStudio.classList.toggle("hidden", !on);
       if (!on && this._setSpectrumOpen) this._setSpectrumOpen(false);
@@ -1340,7 +1358,7 @@ class SabrinaSpatialGallery {
         this.brushEngine.endLineStroke("hand");
         this.isHandLineDrawing = false;
       }
-      this.sensors.setPaintingMode(on);
+      this.sensors.setPaintingMode(on && !isOrbitSubmode);
       this._syncControlsForBrushMode();
 
       const drawerBrushBtn = document.getElementById("drawerBrushToggle");
@@ -1354,12 +1372,13 @@ class SabrinaSpatialGallery {
           drawer.classList.add("collapsed");
           syncDrawerBtn();
         }
-        this.showToast("🎨 空中創作模式已開啟：單指厚塗油畫 · 雙指轉視角 · 鏡頭支援比1／輕甩點點／握拳丟出潑漆");
+        this.showToast("🎨 空中創作已開啟：比1畫線 · 比2轉3D空間 · 輕甩點點 · 握拳丟出潑漆");
       }
       this._syncPaintClearUI();
     };
     brushBtn.addEventListener("click", () => setBrushMode(!this.brushMode));
     document.getElementById("drawerBrushToggle").addEventListener("click", () => setBrushMode(!this.brushMode));
+    document.getElementById("brushDoneBtn").addEventListener("click", () => setBrushMode(false));
     document.getElementById("clearBrushBtn").addEventListener("click", () => this.clearPaintTrails());
     document.getElementById("headerClearBrushBtn").addEventListener("click", () => this.clearPaintTrails());
 
@@ -1576,7 +1595,7 @@ class SabrinaSpatialGallery {
       }
 
       const isPrimaryPaintClick =
-        (this.brushMode && (e.pointerType !== "mouse" || e.button === 0)) ||
+        (this.brushMode && this.brushType !== "orbit" && (e.pointerType !== "mouse" || e.button === 0)) ||
         (e.shiftKey && e.button === 0);
 
       if (isPrimaryPaintClick && !this.touchOrbitOverride) {
@@ -1810,7 +1829,7 @@ class SabrinaSpatialGallery {
     const airCursorRing = document.getElementById("airCursorRing");
     const airCursorLabel = document.getElementById("airCursorLabel");
 
-    const showAirCursor = this.sensors.webcamActive && this.brushMode && s.handActive;
+    const showAirCursor = this.sensors.webcamActive && this.brushMode && this.brushType !== "orbit" && s.handActive;
     if (showAirCursor) {
       if (s.paintState === "line") {
         const tipNDCX = s.indexTipX * 2 - 1;
@@ -1837,7 +1856,7 @@ class SabrinaSpatialGallery {
         airCursor.style.top = `${s.airCursorY * 100}%`;
         if (airCursorRing) {
           const ringColor =
-            s.paintState === "charge"
+            s.paintState === "charge" || s.paintState === "orbit"
               ? "#ffe0a3"
               : this.activeSwatch === "rainbow"
                 ? "#e56a9f"

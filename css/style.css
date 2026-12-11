@@ -277,7 +277,7 @@ body[data-theme="gallery"] {
   bottom: 6.4rem;
   width: 332px;
   max-width: calc(100vw - 2.5rem);
-  z-index: 25;
+  z-index: 36;
   background: var(--ui-bg-strong);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
@@ -1128,6 +1128,26 @@ body[data-theme="gallery"] .placard-sig img {
   color: #fff;
 }
 
+.studio-chip.orbit-chip.active {
+  background: linear-gradient(135deg, #c59b5f 0%, #9b743c 100%);
+  border-color: #ffe8b8;
+  color: #191318;
+  font-weight: 600;
+  box-shadow: 0 3px 12px rgba(197, 155, 95, 0.45);
+}
+
+.studio-action-btn.done {
+  background: linear-gradient(180deg, rgba(197, 155, 95, 0.24) 0%, rgba(197, 155, 95, 0.1) 100%);
+  border-color: var(--gold);
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.studio-action-btn.done:hover {
+  background: var(--gold);
+  color: #1a1419;
+}
+
 .studio-action-btn:disabled {
   opacity: 0.42;
   cursor: default;
@@ -1506,6 +1526,15 @@ body[data-theme="gallery"] .placard-sig img {
   transform: scale(1.08);
 }
 
+.air-cursor[data-state="orbit"] .air-cursor-ring {
+  width: 44px;
+  height: 44px;
+  border-color: #f0cf8e;
+  border-style: double;
+  border-width: 4px;
+  box-shadow: 0 0 24px rgba(240, 207, 142, 0.75);
+}
+
 .air-cursor[data-state="splash"] .air-cursor-ring {
   width: 74px;
   height: 74px;
@@ -1601,6 +1630,12 @@ body[data-theme="gallery"] .placard-sig img {
     transform: translateX(-50%) translateY(20px);
     transition: opacity 0.22s ease, transform 0.22s ease;
   }
+  /* When left sensor drawer is open on mobile, tuck floating brush studio away so drawer buttons are never covered! */
+  body.drawer-open .brush-studio {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-50%) translateY(24px);
+  }
   .brush-studio {
     bottom: max(0.85rem, env(safe-area-inset-bottom));
     width: calc(100vw - 1.1rem);
@@ -1608,12 +1643,12 @@ body[data-theme="gallery"] .placard-sig img {
     border-radius: 18px;
   }
   .studio-chip {
-    padding: 0.3rem 0.54rem;
-    font-size: 0.72rem;
+    padding: 0.28rem 0.46rem;
+    font-size: 0.7rem;
   }
   .studio-action-btn {
-    padding: 0.3rem 0.54rem;
-    font-size: 0.72rem;
+    padding: 0.28rem 0.5rem;
+    font-size: 0.7rem;
   }
   .studio-swatch {
     width: 24px;

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Noto+Sans+TC:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=9" />
+  <link rel="stylesheet" href="./css/style.css?v=10" />
 
   <script type="importmap">
     {
@@ -93,7 +93,7 @@
         </div>
         <p class="sensor-desc">
           <strong>導覽模式：</strong>🖐️ 張掌轉 360° · 🤏 捏合縮放 · 👈/👉 停留切畫 · ✊ 握拳切全景<br/>
-          <strong>潑畫模式：</strong>☝️ 比 1 畫厚塗油畫 · 🤏 輕甩點點 · ✊→🖐️ 握拳丟出砸潑漆
+          <strong>潑畫模式：</strong>☝️ 比 1 厚塗油畫 · ✌️ 比 2 轉空間 · 🤏 輕甩點點 · ✊→🖐️ 丟出潑漆
         </p>
         <div class="webcam-stage">
           <canvas id="webcamPreview" width="240" height="180"></canvas>
@@ -217,6 +217,9 @@
         <button type="button" class="studio-chip" data-brush="splash" title="潑漆 Splash（飛射砸開與自然垂滴）">
           <span>💥</span><span>潑漆</span>
         </button>
+        <button type="button" class="studio-chip orbit-chip" data-brush="orbit" title="切換單指／張掌自由旋轉 3D 空間，換角度繼續揮灑">
+          <span>🧭</span><span>轉視角</span>
+        </button>
       </div>
 
       <div class="studio-size-wrap" title="調整筆觸基準粗細">
@@ -227,6 +230,7 @@
       <div class="studio-actions-group">
         <button type="button" class="studio-action-btn" id="brushUndoBtn" title="復原上一筆（快捷鍵 Z 或 Cmd+Z）">↶ 復原</button>
         <button type="button" class="studio-action-btn danger" id="brushStudioClearBtn" title="清除全部潑畫（快捷鍵 C）">✕ 清除</button>
+        <button type="button" class="studio-action-btn done" id="brushDoneBtn" title="結束繪畫並收合工具列（快捷鍵 B）">✓ 完成</button>
       </div>
     </div>
 
@@ -289,6 +293,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=9"></script>
+  <script type="module" src="./js/main.js?v=10"></script>
 </body>
 </html>

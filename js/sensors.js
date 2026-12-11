@@ -400,26 +400,28 @@ export class SpatialSensorHub {
       const { gesture, palmSize, extendedCount, pinchRatio } = info;
 
       // =====================================================================
-      // MODE A: Sabrina 3-Gesture Air Painting Mode (Zero camera-orbit clash!)
-      //   1. ☝️ 比 1         -> Continuous Acrylic-Watercolor Line
-      //   2. 🤏 收指輕甩     -> Splatter Dots Burst
-      //   3. ✊ → 🖐️ 丟開   -> Explosive Acrylic Splash + Gravity Drips
+      // MODE A: Sabrina 4-Gesture Air Painting Mode (Zero camera/paint clash!)
+      //   1. ☝️ 比 1         -> Continuous Heavy-Body Oil Line
+      //   2. ✌️ 比 2         -> 360° Rotate 3D Gallery Space (move to new angle!)
+      //   3. 🤏 收指輕甩     -> Splatter Dots Burst
+      //   4. ✊ → 🖐️ 丟開   -> Explosive Acrylic Splash + Gravity Drips
       // =====================================================================
       if (this.paintingMode) {
-        this.state.orbitVelX = 0;
-        this.state.orbitVelY = 0;
         this.state.zoomVel = 0;
         this.wasPinching = false;
         this._resetDwell();
 
         const isFist = extendedCount === 0;
         const isPoint = gesture === "point";
+        const isPeace = info.indexUp && info.middleUp && !info.ringUp && !info.pinkyUp;
         const isOpenBurst = extendedCount >= 3;
-        const isGathered = !isPoint && (gesture === "pinch" || pinchRatio < 0.62 || extendedCount <= 2);
+        const isGathered = !isPoint && !isPeace && (gesture === "pinch" || pinchRatio < 0.62 || extendedCount <= 2);
 
         if (isFist) {
           // Arm splash charge!
           this.lineHoldUntil = 0;
+          this.state.orbitVelX *= 0.78;
+          this.state.orbitVelY *= 0.78;
           if (this.fistStartTime === 0) {
             this.fistStartTime = now;
             this.fistArmedPalmSize = palmSize;
@@ -438,6 +440,8 @@ export class SpatialSensorHub {
         } else if (now < this.fistArmedUntil && now >= this.splashCooldownUntil && isOpenBurst) {
           // ✊ → 🖐️ THROW DETECTED! Fire explosive splash impact!
           this.lineHoldUntil = 0;
+          this.state.orbitVelX = 0;
+          this.state.orbitVelY = 0;
           const scaleGain = Math.max(0, (palmSize - this.fistArmedPalmSize) / Math.max(0.05, this.fistArmedPalmSize));
           const power = Math.min(1.5, 0.85 + scaleGain * 2.4 + speed * 14 * this.sensitivity);
           this.fistArmedUntil = 0;
@@ -460,10 +464,28 @@ export class SpatialSensorHub {
             vy: -dy * 18,
             power,
           });
-        } else if (isPoint || (now < this.lineHoldUntil && info.indexUp && extendedCount <= 2)) {
-          // ☝️ Index finger pointing -> continuous precision acrylic-watercolor ribbon!
-          // 180ms grace hysteresis prevents 1-3 frame MediaPipe flickers from breaking a line
+        } else if (isPeace) {
+          // ✌️ Peace sign (2 fingers) -> Smooth 360° Gallery Orbit without leaving Painting Mode!
+          this.lineHoldUntil = 0;
+          this.fistStartTime = 0;
+          this.state.chargeLevel = 0;
+          const deadDx = Math.abs(dx) < 0.0018 ? 0 : dx;
+          const deadDy = Math.abs(dy) < 0.0018 ? 0 : dy;
+          const targetVx = -deadDx * 5.6 * this.sensitivity;
+          const targetVy = -deadDy * 3.0 * this.sensitivity;
+          this.state.orbitVelX += (targetVx - this.state.orbitVelX) * 0.36;
+          this.state.orbitVelY += (targetVy - this.state.orbitVelY) * 0.36;
+          this.state.handGesture = "peace";
+          this.state.paintState = "orbit";
+          this.state.airCursorX = this.smoothPalmX;
+          this.state.airCursorY = this.smoothPalmY;
+          this.state.paintLabel = "✌️ 雙指滑動旋轉 3D 藝廊空間";
+          this.state.handGestureLabel = "✌️ 比 2 旋轉 3D 空間";
+        } else if (isPoint || (now < this.lineHoldUntil && info.indexUp && !info.middleUp && extendedCount <= 2)) {
+          // ☝️ Index finger pointing -> continuous heavy-body impasto oil brushstroke!
           if (isPoint) this.lineHoldUntil = now + 180;
+          this.state.orbitVelX *= 0.78;
+          this.state.orbitVelY *= 0.78;
           this.fistStartTime = 0;
           this.state.chargeLevel = 0;
           this.state.handGesture = "point";
@@ -473,14 +495,16 @@ export class SpatialSensorHub {
           this.state.paintLabel = "☝️ 壓克力油畫厚塗中";
           this.state.handGestureLabel = "☝️ 比 1 畫厚塗油畫";
         } else {
-          // Not fist, not firing splash, not pointing
+          // Not fist, not firing splash, not orbiting, not pointing
+          this.state.orbitVelX *= 0.8;
+          this.state.orbitVelY *= 0.8;
           this.fistStartTime = 0;
           this.state.chargeLevel = 0;
           this.state.airCursorX = this.smoothPalmX;
           this.state.airCursorY = this.smoothPalmY;
 
           // 🤏 Gathered wrist-flick (or brisk open-hand flick) -> splatter dots!
-          const flickThresh = (isGathered ? 0.014 : 0.032) / this.sensitivity;
+          const flickThresh = (isGathered ? 0.014 : 0.036) / this.sensitivity;
           if (speed > flickThresh && now >= this.dotsCooldownUntil && now >= this.splashCooldownUntil - 240) {
             this.dotsCooldownUntil = now + 105;
             this.dotsFlashUntil = now + 280;
@@ -504,8 +528,8 @@ export class SpatialSensorHub {
           } else {
             this.state.paintState = "idle";
             this.state.handGesture = gesture;
-            this.state.paintLabel = "☝️ 比1畫線 · 🤏 輕甩點點 · ✊→🖐️ 丟出潑漆";
-            this.state.handGestureLabel = "🎨 空中創作待命（比1 / 輕甩 / 握拳丟出）";
+            this.state.paintLabel = "☝️ 畫線 · ✌️ 轉空間 · 🤏 輕甩點點 · ✊→🖐️ 潑漆";
+            this.state.handGestureLabel = "🎨 空中創作（比1畫線 / 比2轉空間 / 握拳丟出）";
           }
         }
       } else {
