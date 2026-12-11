@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=6";
-import { SpatialSensorHub } from "./sensors.js?v=6";
-import { AirBrushEngine } from "./brushEngine.js?v=6";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=7";
+import { SpatialSensorHub } from "./sensors.js?v=7";
+import { AirBrushEngine } from "./brushEngine.js?v=7";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -1605,7 +1605,7 @@ class SabrinaSpatialGallery {
       }
     });
 
-    this.mount.addEventListener("pointermove", (e) => {
+    window.addEventListener("pointermove", (e) => {
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = -(e.clientY / window.innerHeight) * 2 + 1;
       this.pointerNDC.set(nx, ny);
@@ -1651,7 +1651,7 @@ class SabrinaSpatialGallery {
         return;
       }
 
-      if (this.brushMode) {
+      if (this.brushMode || e.target !== this.renderer.domElement) {
         hoverTag.classList.remove("show");
         return;
       }

@@ -424,7 +424,70 @@ export class AirBrushEngine {
 
   // ==========================================================================
   // 1. 壓克力水彩筆（Continuous 3D Calligraphic Ribbon Stroke）
+  //    Pre-allocated fixed WebGL buffers + setDrawRange for 100% reliable 60fps
+  //    rendering across iOS Safari, Android Chrome, and Desktop WebGL!
   // ==========================================================================
+  _createRibbonSegmentMesh(rec) {
+    const maxPts = 480;
+    const maxVerts = maxPts * 2;
+    const maxTris = (maxPts - 1) * 2;
+
+    const positions = new Float32Array(maxVerts * 3);
+    const normals = new Float32Array(maxVerts * 3);
+    const uvs = new Float32Array(maxVerts * 2);
+    const colors = rec.isRainbow ? new Float32Array(maxVerts * 3) : null;
+    const indices = new Uint16Array(maxTris * 3);
+
+    for (let i = 0; i < maxPts - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      const o = i * 6;
+      indices[o] = a;
+      indices[o + 1] = b;
+      indices[o + 2] = c;
+      indices[o + 3] = b;
+      indices[o + 4] = d;
+      indices[o + 5] = c;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    const posAttr = new THREE.BufferAttribute(positions, 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    const normAttr = new THREE.BufferAttribute(normals, 3);
+    normAttr.setUsage(THREE.DynamicDrawUsage);
+    const uvAttr = new THREE.BufferAttribute(uvs, 2);
+    uvAttr.setUsage(THREE.DynamicDrawUsage);
+
+    geo.setAttribute("position", posAttr);
+    geo.setAttribute("normal", normAttr);
+    geo.setAttribute("uv", uvAttr);
+    if (colors) {
+      const colAttr = new THREE.BufferAttribute(colors, 3);
+      colAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute("color", colAttr);
+    }
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    geo.setDrawRange(0, 0);
+
+    const mesh = new THREE.Mesh(geo, rec.mat);
+    mesh.frustumCulled = false;
+    rec.group.add(mesh);
+    rec.ownedGeometries.push(geo);
+
+    return {
+      geo,
+      mesh,
+      maxPts,
+      positions,
+      normals,
+      uvs,
+      colors,
+      points: [],
+    };
+  }
+
   beginLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale = 1.0, options = {}) {
     this.endLineStroke(sourceId);
     const hasGlitter = Boolean(options.glitter) || this._isPureGlitter(colorSpec);
@@ -440,36 +503,30 @@ export class AirBrushEngine {
       ? new THREE.Color("#ffffff")
       : pureGlitter
         ? colorSpec === "glitter-gold"
-          ? new THREE.Color("#eac070")
+          ? new THREE.Color("#f0c975")
           : new THREE.Color("#e8d9f8")
         : new THREE.Color(colorSpec);
 
     const mat = new THREE.MeshStandardMaterial({
       color: baseCol,
-      emissive: isRainbow ? new THREE.Color("#3b2838") : baseCol.clone().multiplyScalar(hasGlitter ? 0.72 : 0.55),
-      emissiveIntensity: hasGlitter ? 0.92 : 0.72,
+      emissive: isRainbow ? new THREE.Color("#52364d") : baseCol.clone().multiplyScalar(hasGlitter ? 0.78 : 0.62),
+      emissiveIntensity: hasGlitter ? 0.96 : 0.78,
       map: this.ribbonTex,
-      alphaMap: this.ribbonTex,
       vertexColors: isRainbow,
-      roughness: hasGlitter ? 0.14 : 0.26,
-      metalness: pureGlitter ? 0.85 : hasGlitter ? 0.52 : 0.14,
+      roughness: hasGlitter ? 0.14 : 0.24,
+      metalness: pureGlitter ? 0.82 : hasGlitter ? 0.48 : 0.14,
       transparent: true,
-      opacity: pureGlitter ? 0.58 : 0.9,
+      opacity: pureGlitter ? 0.68 : 0.94,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
 
-    const geo = new THREE.BufferGeometry();
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.frustumCulled = false;
-    group.add(mesh);
-
-    const baseWidth = 0.045 + sizeScale * 0.075; // 0.07 .. 0.24 world units
+    const baseWidth = 0.06 + sizeScale * 0.095; // Crisp, expressive painterly width
 
     const record = {
       group,
       kind: "acrylic",
-      ownedGeometries: [geo],
+      ownedGeometries: [],
       ownedMaterials: [mat],
       popAnims: [],
       drips: [],
@@ -478,8 +535,6 @@ export class AirBrushEngine {
       clearProgress: 0,
       clearSpeed: 3.4,
       // Line-specific live state
-      mesh,
-      geo,
       mat,
       colorSpec,
       isRainbow,
@@ -487,24 +542,33 @@ export class AirBrushEngine {
       pureGlitter,
       baseWidth,
       normal,
-      points: [{ pos: startPt, width: baseWidth * 0.45, color: this._resolveColor(colorSpec, 0, 0) }],
+      activeSeg: null,
       totalLen: 0,
       lastTime: performance.now(),
       finished: false,
     };
 
-    // Tiny start pigment bead so even a single tap leaves a graceful watercolor dab
+    const seg = this._createRibbonSegmentMesh(record);
+    seg.points.push({
+      pos: startPt,
+      width: baseWidth * 0.52,
+      color: this._resolveColor(colorSpec, 0, 0),
+    });
+    record.activeSeg = seg;
+
+    // Soft round watercolor start dab so even a quick tap leaves an artistic dot
     const dabMat = new THREE.MeshBasicMaterial({
       color: this._resolveColor(colorSpec, 0, 0),
       map: this.dotTex,
       transparent: true,
-      opacity: pureGlitter ? 0.55 : 0.84,
+      opacity: pureGlitter ? 0.6 : 0.88,
       depthWrite: false,
+      side: THREE.DoubleSide,
     });
     const dab = new THREE.Mesh(this.unitPlaneGeo, dabMat);
     dab.position.copy(startPt);
     dab.quaternion.copy(this.camera.quaternion);
-    dab.scale.setScalar(baseWidth * 1.15);
+    dab.scale.setScalar(baseWidth * 0.95);
     group.add(dab);
     record.ownedMaterials.push(dabMat);
 
@@ -513,8 +577,8 @@ export class AirBrushEngine {
       for (let g = 0; g < startSparkles; g++) {
         const sp = startPt.clone().add(
           new THREE.Vector3(
-            (Math.random() - 0.5) * baseWidth * 1.2,
-            (Math.random() - 0.5) * baseWidth * 1.2,
+            (Math.random() - 0.5) * baseWidth * 1.15,
+            (Math.random() - 0.5) * baseWidth * 1.15,
             (Math.random() - 0.5) * 0.05
           )
         );
@@ -533,28 +597,42 @@ export class AirBrushEngine {
       return this.beginLineStroke(sourceId, ndcX, ndcY, colorSpec, sizeScale, options);
     }
 
+    let seg = rec.activeSeg;
     const pt = this._projectNDC(ndcX, ndcY, 0);
-    const prev = rec.points[rec.points.length - 1];
+    const prev = seg.points[seg.points.length - 1];
     const dist = pt.distanceTo(prev.pos);
-    if (dist < 0.022) return rec; // Ignore micro jitter
+    if (dist < 0.016) return rec; // Ignore micro jitter
 
     const now = performance.now();
     const dt = Math.max(0.008, (now - rec.lastTime) / 1000);
     rec.lastTime = now;
     const speed = dist / dt; // world units / sec
 
-    // Calligraphic speed-sensitive thickness: slower = richer impasto, faster = crisp tapered stroke
-    const speedFactor = THREE.MathUtils.clamp(1.28 - speed * 0.14, 0.42, 1.32);
+    // Calligraphic speed-sensitive thickness: slower = richer impasto, faster = sleek tapered stroke
+    const speedFactor = THREE.MathUtils.clamp(1.26 - speed * 0.12, 0.48, 1.3);
     const targetWidth = rec.baseWidth * speedFactor;
-    const smoothWidth = prev.width + (targetWidth - prev.width) * 0.42;
+    const smoothWidth = prev.width + (targetWidth - prev.width) * 0.44;
 
     // Adaptive midpoint subdivision for silky smooth curves on fast sweeps
-    const steps = Math.min(4, Math.max(1, Math.ceil(dist / 0.075)));
+    const steps = Math.min(5, Math.max(1, Math.ceil(dist / 0.065)));
     for (let s = 1; s <= steps; s++) {
+      // Seamlessly chain a new ribbon segment if the current fixed buffer nears capacity
+      if (seg.points.length >= seg.maxPts - 2) {
+        this._syncRibbonSegment(rec, seg, false);
+        const carryPt = seg.points[seg.points.length - 1];
+        const nextSeg = this._createRibbonSegmentMesh(rec);
+        nextSeg.points.push({
+          pos: carryPt.pos.clone(),
+          width: carryPt.width,
+          color: carryPt.color.clone(),
+        });
+        rec.activeSeg = nextSeg;
+        seg = nextSeg;
+      }
+
       const t = s / steps;
       const interpPos = prev.pos.clone().lerp(pt, t);
-      // Slight organic watercolor wobble perpendicular to plane so layered strokes don't z-fight
-      interpPos.addScaledVector(rec.normal, (Math.random() - 0.5) * 0.003);
+      interpPos.addScaledVector(rec.normal, (Math.random() - 0.5) * 0.0025);
       const w = THREE.MathUtils.lerp(prev.width, smoothWidth, t);
 
       rec.totalLen += dist / steps;
@@ -562,36 +640,35 @@ export class AirBrushEngine {
         this.rainbowPhase += (dist / steps) * 0.65;
       }
       const col = this._resolveColor(rec.colorSpec, 0, 0);
-      rec.points.push({ pos: interpPos, width: w, color: col });
+      seg.points.push({ pos: interpPos, width: w, color: col });
     }
 
-    // Glitter starlight flecks along stroke! (Dense & twinkling when ✨ 亮粉 or pure glitter is active)
+    // Glitter starlight flecks along stroke!
     if (rec.hasGlitter) {
       const sparkleCount = rec.pureGlitter ? 3 : 2;
       for (let g = 0; g < sparkleCount; g++) {
         const sp = pt.clone().add(
           new THREE.Vector3(
-            (Math.random() - 0.5) * rec.baseWidth * 1.45,
-            (Math.random() - 0.5) * rec.baseWidth * 1.45,
+            (Math.random() - 0.5) * rec.baseWidth * 1.4,
+            (Math.random() - 0.5) * rec.baseWidth * 1.4,
             (Math.random() - 0.5) * 0.06
           )
         );
         const sz = (0.036 + Math.random() * 0.072) * (0.72 + sizeScale * 0.42);
         this._spawnGlitterSparkle(rec, sp, sz, rec.colorSpec);
       }
-    } else if (Math.random() < 0.24) {
-      // Subtle signature champagne-gold fleck even in normal acrylic mode
+    } else if (Math.random() < 0.22) {
       const sp = pt.clone().add(
         new THREE.Vector3(
-          (Math.random() - 0.5) * rec.baseWidth * 1.1,
-          (Math.random() - 0.5) * rec.baseWidth * 1.1,
+          (Math.random() - 0.5) * rec.baseWidth * 1.05,
+          (Math.random() - 0.5) * rec.baseWidth * 1.05,
           (Math.random() - 0.5) * 0.04
         )
       );
-      this._spawnGlitterSparkle(rec, sp, 0.032 + Math.random() * 0.032, "glitter-gold");
+      this._spawnGlitterSparkle(rec, sp, 0.03 + Math.random() * 0.03, "glitter-gold");
     }
 
-    this._rebuildRibbonGeometry(rec, false);
+    this._syncRibbonSegment(rec, seg, false);
     return rec;
   }
 
@@ -599,21 +676,21 @@ export class AirBrushEngine {
     const rec = this.activeLines.get(sourceId);
     if (!rec) return;
     rec.finished = true;
-    if (rec.points.length >= 2) {
-      this._rebuildRibbonGeometry(rec, true);
+    if (rec.activeSeg && rec.activeSeg.points.length >= 2) {
+      this._syncRibbonSegment(rec, rec.activeSeg, true);
     }
     this.activeLines.delete(sourceId);
   }
 
-  _rebuildRibbonGeometry(rec, taperEnd = false) {
-    const pts = rec.points;
+  _syncRibbonSegment(rec, seg, taperEnd = false) {
+    const pts = seg.points;
     const n = pts.length;
     if (n < 2) return;
 
-    const positions = new Float32Array(n * 2 * 3);
-    const uvs = new Float32Array(n * 2 * 2);
-    const colors = rec.isRainbow ? new Float32Array(n * 2 * 3) : null;
-    const indices = [];
+    const { positions, normals, uvs, colors, geo } = seg;
+    const nx = rec.normal.x;
+    const ny = rec.normal.y;
+    const nz = rec.normal.z;
 
     const tangent = new THREE.Vector3();
     const side = new THREE.Vector3();
@@ -632,20 +709,20 @@ export class AirBrushEngine {
       tangent.normalize();
 
       if (i > 0) {
-        accumU += cur.pos.distanceTo(pts[i - 1].pos) * 1.4;
+        accumU += cur.pos.distanceTo(pts[i - 1].pos) * 1.5;
       }
 
-      // Ribbon width vector perpendicular to both stroke tangent and camera normal
+      // Ribbon width vector perpendicular to stroke tangent & camera-facing plane normal
       side.crossVectors(tangent, rec.normal);
       if (side.lengthSq() < 1e-6) side.set(0, 1, 0);
       side.normalize();
 
       // Natural entry & exit brush tip taper
       let taper = 1.0;
-      if (i < 3) taper *= 0.35 + (i / 3) * 0.65;
+      if (i < 3) taper *= 0.42 + (i / 3) * 0.58;
       if (taperEnd && i > n - 4) {
         const rem = n - 1 - i;
-        taper *= 0.25 + (rem / 3) * 0.75;
+        taper *= 0.3 + (rem / 3) * 0.7;
       }
       const halfW = cur.width * 0.5 * taper;
 
@@ -657,6 +734,13 @@ export class AirBrushEngine {
       positions[vi + 3] = cur.pos.x + side.x * halfW;
       positions[vi + 4] = cur.pos.y + side.y * halfW;
       positions[vi + 5] = cur.pos.z + side.z * halfW;
+
+      normals[vi] = nx;
+      normals[vi + 1] = ny;
+      normals[vi + 2] = nz;
+      normals[vi + 3] = nx;
+      normals[vi + 4] = ny;
+      normals[vi + 5] = nz;
 
       const ui = i * 4;
       uvs[ui] = accumU;
@@ -672,24 +756,15 @@ export class AirBrushEngine {
         colors[vi + 4] = cur.color.g;
         colors[vi + 5] = cur.color.b;
       }
-
-      if (i < n - 1) {
-        const a = i * 2;
-        const b = a + 1;
-        const c = a + 2;
-        const d = a + 3;
-        indices.push(a, b, c, b, d, c);
-      }
     }
 
-    rec.geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    rec.geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-    if (colors) {
-      rec.geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.normal.needsUpdate = true;
+    geo.attributes.uv.needsUpdate = true;
+    if (colors && geo.attributes.color) {
+      geo.attributes.color.needsUpdate = true;
     }
-    rec.geo.setIndex(indices);
-    rec.geo.computeVertexNormals();
-    rec.geo.attributes.position.needsUpdate = true;
+    geo.setDrawRange(0, (n - 1) * 6);
   }
 
   // ==========================================================================

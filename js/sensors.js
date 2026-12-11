@@ -112,6 +112,7 @@ export class SpatialSensorHub {
     this.splashFlashUntil = 0;
     this.dotsCooldownUntil = 0;
     this.dotsFlashUntil = 0;
+    this.lineHoldUntil = 0;
 
     this.dwellType = null;      // 'left' | 'right' | 'fist' | null
     this.dwellStart = 0;
@@ -291,11 +292,11 @@ export class SpatialSensorHub {
     const wrist = lm[0];
     const palmSize = Math.max(0.05, dist2D(wrist, lm[9]));
 
-    // Finger extension checks (scale- & angle-invariant)
-    const indexUp = dist2D(lm[8], wrist) > dist2D(lm[6], wrist) * 1.12;
-    const middleUp = dist2D(lm[12], wrist) > dist2D(lm[10], wrist) * 1.12;
-    const ringUp = dist2D(lm[16], wrist) > dist2D(lm[14], wrist) * 1.12;
-    const pinkyUp = dist2D(lm[20], wrist) > dist2D(lm[18], wrist) * 1.10;
+    // Finger extension checks (scale- & angle-invariant; slightly forgiving index for foreshortened pointing)
+    const indexUp = dist2D(lm[8], wrist) > dist2D(lm[6], wrist) * 1.07;
+    const middleUp = dist2D(lm[12], wrist) > dist2D(lm[10], wrist) * 1.13;
+    const ringUp = dist2D(lm[16], wrist) > dist2D(lm[14], wrist) * 1.13;
+    const pinkyUp = dist2D(lm[20], wrist) > dist2D(lm[18], wrist) * 1.12;
     const extendedCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
     const pinchRatio = dist2D(lm[4], lm[8]) / palmSize;
 
@@ -418,6 +419,7 @@ export class SpatialSensorHub {
 
         if (isFist) {
           // Arm splash charge!
+          this.lineHoldUntil = 0;
           if (this.fistStartTime === 0) {
             this.fistStartTime = now;
             this.fistArmedPalmSize = palmSize;
@@ -435,6 +437,7 @@ export class SpatialSensorHub {
           this.state.handGestureLabel = "✊ 蓄力中 → 張掌丟出潑漆";
         } else if (now < this.fistArmedUntil && now >= this.splashCooldownUntil && isOpenBurst) {
           // ✊ → 🖐️ THROW DETECTED! Fire explosive splash impact!
+          this.lineHoldUntil = 0;
           const scaleGain = Math.max(0, (palmSize - this.fistArmedPalmSize) / Math.max(0.05, this.fistArmedPalmSize));
           const power = Math.min(1.5, 0.85 + scaleGain * 2.4 + speed * 14 * this.sensitivity);
           this.fistArmedUntil = 0;
@@ -457,8 +460,10 @@ export class SpatialSensorHub {
             vy: -dy * 18,
             power,
           });
-        } else if (isPoint) {
+        } else if (isPoint || (now < this.lineHoldUntil && info.indexUp && extendedCount <= 2)) {
           // ☝️ Index finger pointing -> continuous precision acrylic-watercolor ribbon!
+          // 180ms grace hysteresis prevents 1-3 frame MediaPipe flickers from breaking a line
+          if (isPoint) this.lineHoldUntil = now + 180;
           this.fistStartTime = 0;
           this.state.chargeLevel = 0;
           this.state.handGesture = "point";
