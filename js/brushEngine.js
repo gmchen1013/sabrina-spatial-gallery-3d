@@ -372,17 +372,33 @@ export class AirBrushEngine {
     this._camUp = new THREE.Vector3();
   }
 
-  // Project NDC (-1..1) onto a comfortable 3D invisible glass canvas in front of camera
+  // Project NDC (-1..1) onto a true camera-perpendicular 3D canvas plane with
+  // 100% pixel-accurate crosshair alignment (never bends off the cursor ray!)
   _projectNDC(ndcX, ndcY, depthOffset = 0) {
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(this._camDir);
     this._ndc.set(ndcX, ndcY);
     this._raycaster.setFromCamera(this._ndc, this.camera);
 
-    // Keep drawing plane naturally positioned relative to camera distance
+    const origin = this._raycaster.ray.origin;
+    const dir = this._raycaster.ray.direction;
+
+    // Intersect a true flat plane perpendicular to camera view direction
     const camDist = this.camera.position.length();
-    const baseDepth = THREE.MathUtils.clamp(camDist * 0.42, 2.35, 4.35) + depthOffset;
+    const planeDist = THREE.MathUtils.clamp(camDist * 0.45, 2.2, 4.6) + depthOffset;
+    const cosAngle = Math.max(0.2, dir.dot(this._camDir));
+    let t = planeDist / cosAngle;
+
+    // If looking down toward the gallery floor, stop ALONG THE EXACT SAME RAY at floor height
+    // so the 3D paint still lands pixel-perfectly under the mouse crosshair!
+    const floorY = 0.08;
+    if (origin.y + dir.y * t < floorY && dir.y < -0.001) {
+      const tFloor = (floorY - origin.y) / dir.y;
+      t = Math.max(0.45, Math.min(t, tFloor));
+    }
+
     const pt = new THREE.Vector3();
-    this._raycaster.ray.at(baseDepth, pt);
-    pt.y = Math.max(0.28, Math.min(5.2, pt.y));
+    this._raycaster.ray.at(t, pt);
     return pt;
   }
 
@@ -941,7 +957,7 @@ export class AirBrushEngine {
         .addScaledVector(this._camRight, driftX)
         .addScaledVector(this._camUp, driftY)
         .addScaledVector(this._camDir, driftZ);
-      targetPos.y = Math.max(0.28, Math.min(5.2, targetPos.y));
+      targetPos.y = Math.max(0.05, targetPos.y);
 
       if (isStarGlint) {
         const starSz = (0.042 + Math.random() * 0.085) * (0.68 + sizeScale * 0.55);
@@ -1086,7 +1102,7 @@ export class AirBrushEngine {
         .addScaledVector(this._camRight, Math.cos(angle) * radial + vx * 0.45)
         .addScaledVector(this._camUp, Math.sin(angle) * radial + vy * 0.45)
         .addScaledVector(this._camDir, (Math.random() - 0.5) * 0.14);
-      endPos.y = Math.max(0.28, Math.min(5.2, endPos.y));
+      endPos.y = Math.max(0.05, endPos.y);
 
       const r = (0.011 + Math.pow(Math.random(), 1.6) * 0.036) * (0.75 + sizeScale * 0.45);
       const isStreak = !isGold && Math.random() < 0.4;
@@ -1136,7 +1152,7 @@ export class AirBrushEngine {
 
       const dripWidth = (0.012 + Math.random() * 0.015) * (0.8 + sizeScale * 0.4);
       const maxLen = Math.min(
-        origin.y - 0.26,
+        origin.y - 0.06,
         (0.22 + Math.random() * 0.36) * (0.85 + sizeScale * 0.35)
       );
       if (maxLen < 0.08) continue;
@@ -1183,7 +1199,7 @@ export class AirBrushEngine {
         .addScaledVector(this._camRight, Math.cos(a) * radial)
         .addScaledVector(this._camUp, Math.sin(a) * radial)
         .addScaledVector(this._camDir, -0.025 + (Math.random() - 0.5) * 0.08);
-      gp.y = Math.max(0.28, Math.min(5.2, gp.y));
+      gp.y = Math.max(0.05, gp.y);
       const sz = (0.04 + Math.random() * 0.095) * (0.7 + sizeScale * 0.45);
       this._spawnGlitterSparkle(record, gp, sz, hasGlitter ? colorSpec : "glitter-gold");
     }

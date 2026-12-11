@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=8";
-import { SpatialSensorHub } from "./sensors.js?v=8";
-import { AirBrushEngine } from "./brushEngine.js?v=8";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=9";
+import { SpatialSensorHub } from "./sensors.js?v=9";
+import { AirBrushEngine } from "./brushEngine.js?v=9";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -1541,6 +1541,14 @@ class SabrinaSpatialGallery {
     const hoverTag = document.getElementById("hoverTag");
     let pointerDownPos = { x: 0, y: 0 };
 
+    const clientToNDC = (clientX, clientY) => {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      return {
+        nx: ((clientX - rect.left) / rect.width) * 2 - 1,
+        ny: -((clientY - rect.top) / rect.height) * 2 + 1,
+      };
+    };
+
     const finishPointerPaint = () => {
       if (!this.isPointerPainting) return;
       this.isPointerPainting = false;
@@ -1579,8 +1587,7 @@ class SabrinaSpatialGallery {
         this.autoOrbit = false;
         this._updateAutoOrbitUI();
 
-        const nx = (e.clientX / window.innerWidth) * 2 - 1;
-        const ny = -(e.clientY / window.innerHeight) * 2 + 1;
+        const { nx, ny } = clientToNDC(e.clientX, e.clientY);
         this.lastPointerNDC.set(nx, ny);
 
         if (this.brushType === "acrylic") {
@@ -1606,8 +1613,7 @@ class SabrinaSpatialGallery {
     });
 
     window.addEventListener("pointermove", (e) => {
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      const ny = -(e.clientY / window.innerHeight) * 2 + 1;
+      const { nx, ny } = clientToNDC(e.clientX, e.clientY);
       this.pointerNDC.set(nx, ny);
 
       if (this.activePointers.has(e.pointerId)) {
@@ -1931,9 +1937,11 @@ class SabrinaSpatialGallery {
     this.controls.update();
 
     // Apply reversible spatial sensor look offset (gyro / virtual pad / gentle cursor)
+    // Lock cursor-parallax wobble to 0 in brushMode so the 3D canvas stays rock-solid under the crosshair!
     this._tmpRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
     this._tmpUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
-    const sensorStrength = s.gyroActive || s.virtualGyroActive ? 1.15 : 0.24;
+    const sensorStrength =
+      s.gyroActive || s.virtualGyroActive ? 1.15 : this.brushMode ? 0 : 0.24;
 
     this.appliedSensorOffset
       .set(0, 0, 0)
@@ -1942,6 +1950,7 @@ class SabrinaSpatialGallery {
 
     this.camera.position.add(this.appliedSensorOffset);
     this.camera.lookAt(this.controls.target);
+    this.camera.updateMatrixWorld();
 
     this.renderer.render(this.scene, this.camera);
   }
