@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Noto+Sans+TC:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/style.css?v=11" />
+  <link rel="stylesheet" href="./css/style.css?v=12" />
 
   <script type="importmap">
     {
@@ -85,6 +85,37 @@
     </div>
 
     <div class="drawer-scroll">
+      <!-- 快速上手引導（①②③ 動態步驟標記與即時狀態感應） -->
+      <section class="quickstart-guide" id="quickStartGuide" aria-label="快速上手三步驟引導">
+        <div class="quickstart-head">
+          <span class="quickstart-title">✦ 三步驟快速體驗</span>
+          <span class="quickstart-progress" id="guideProgressText">準備就緒</span>
+        </div>
+        <div class="guide-steps">
+          <button type="button" class="guide-step is-next" id="guideStep1" title="點擊開啟 AI 鏡頭（或直接使用下方陀螺儀）">
+            <span class="guide-num" id="guideNum1">①</span>
+            <span class="guide-meta">
+              <span class="guide-label">啟動感測</span>
+              <span class="guide-sub" id="guideSub1">鏡頭 / 陀螺儀</span>
+            </span>
+          </button>
+          <button type="button" class="guide-step" id="guideStep2" title="點擊展開壓克力油畫筆、亮粉與多組光譜色盤">
+            <span class="guide-num" id="guideNum2">②</span>
+            <span class="guide-meta">
+              <span class="guide-label">開啟潑畫</span>
+              <span class="guide-sub" id="guideSub2">油畫 · 亮粉 · 色盤</span>
+            </span>
+          </button>
+          <button type="button" class="guide-step" id="guideStep3" title="單指／比 1 畫線，雙指／比 2 轉空間">
+            <span class="guide-num" id="guideNum3">③</span>
+            <span class="guide-meta">
+              <span class="guide-label">揮灑創作</span>
+              <span class="guide-sub" id="guideSub3">空中或觸控作畫</span>
+            </span>
+          </button>
+        </div>
+      </section>
+
       <!-- 1. AI 21 點手部骨架隔空手勢感知 -->
       <section class="sensor-card">
         <div class="sensor-card-head">
@@ -160,7 +191,7 @@
           <button type="button" class="mini-btn" id="clearBrushBtn">清除潑畫 (C)</button>
         </div>
         <p class="sensor-desc">
-          觸碰畫濃郁厚塗壓克力油畫立體筆觸，雙指旋轉視角；鏡頭模式下支援 <strong>☝️ 油畫線 / 🤏 輕甩點點 / ✊→🖐️ 丟出潑漆</strong>。開啟後下方會浮出完整畫筆、亮粉與 IG 風格光譜色盤。
+          觸碰畫濃郁厚塗壓克力油畫立體筆觸，雙指旋轉視角；鏡頭模式下支援 <strong>☝️ 油畫線 / 🤏 輕甩點點 / ✊→🖐️ 丟出潑漆</strong>。開啟後下方會浮出完整畫筆、亮粉與多組光譜色盤。
         </p>
         <div class="swatch-row" id="swatchRow" aria-label="選擇顏料色票"></div>
         <button type="button" class="mini-btn" id="drawerBrushToggle" style="width:100%;">開啟潑畫模式</button>
@@ -190,9 +221,9 @@
     </div>
   </aside>
 
-  <!-- 懸浮畫筆創作工具列（開啟「空中潑畫筆刷」時優雅浮現，支援 IG 風格 3 組色票＋長按光譜選色） -->
+  <!-- 懸浮畫筆創作工具列（開啟「空中潑畫筆刷」時優雅浮現，支援 3 組色票分頁＋長按光譜選色） -->
   <section class="brush-studio hidden" id="brushStudio" aria-label="空中潑畫創作工具列">
-    <!-- IG 風格 2D 全彩光譜面板（長按任一色票或點彩虹光譜鈕開啟） -->
+    <!-- 2D 全彩光譜面板（長按任一色票或點彩虹光譜鈕開啟） -->
     <div class="spectrum-popover hidden" id="spectrumPopover" aria-label="全彩光譜選色器">
       <div class="spectrum-teardrop" id="spectrumTeardrop" aria-hidden="true"></div>
       <div class="spectrum-canvas-wrap" id="spectrumCanvasWrap">
@@ -234,7 +265,7 @@
       </div>
     </div>
 
-    <!-- 第二排：IG 風格三大組可滑動色票列 + 彩虹光譜鈕 + 亮粉開關 -->
+    <!-- 第二排：三大組可滑動色票列 + 彩虹光譜鈕 + 亮粉開關 -->
     <div class="studio-row studio-color-row">
       <button type="button" class="spectrum-trigger-btn" id="spectrumToggleBtn" title="開啟全彩光譜選色（或長按任一色票）" aria-label="開啟光譜選色">
         <span class="spectrum-ring"></span>
@@ -251,7 +282,7 @@
       <button type="button" class="palette-nav-btn" id="paletteNextBtn" aria-label="下一組色票">›</button>
     </div>
 
-    <!-- 第三排：IG 風格三組分頁圓點與提示 -->
+    <!-- 第三排：三組色盤分頁圓點與提示 -->
     <div class="studio-pager-row">
       <div class="palette-pager-dots" id="palettePagerDots" aria-label="切換色票分組"></div>
       <span class="palette-group-label" id="paletteGroupLabel">莎繽娜藝廊色 · 長按色票開光譜 · 手機雙指可轉視角</span>
@@ -293,6 +324,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/main.js?v=11"></script>
+  <script type="module" src="./js/main.js?v=12"></script>
 </body>
 </html>

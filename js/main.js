@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=11";
-import { SpatialSensorHub } from "./sensors.js?v=11";
-import { AirBrushEngine } from "./brushEngine.js?v=11";
+import { ARTWORKS, PALETTE_SWATCHES, PALETTE_GROUPS, CAMERA_PRESETS } from "./artworks.js?v=12";
+import { SpatialSensorHub } from "./sensors.js?v=12";
+import { AirBrushEngine } from "./brushEngine.js?v=12";
 
 // ============================================================================
 // Procedural Textures (Zero external texture files needed)
@@ -722,7 +722,7 @@ class SabrinaSpatialGallery {
   }
 
   // ==========================================================================
-  // 3D Multi-Brush Painting, IG-Style Color Studio, Undo & Clear
+  // 3D Multi-Brush Painting, Multi-Group Color Studio, Undo & Clear
   // ==========================================================================
   _getActivePaintCount() {
     return this.brushEngine ? this.brushEngine.getActiveStrokeCount() : 0;
@@ -876,6 +876,41 @@ class SabrinaSpatialGallery {
     if (studioClearBtn) {
       studioClearBtn.disabled = activeCount === 0;
     }
+    this._syncQuickStartGuide();
+  }
+
+  _syncQuickStartGuide() {
+    const s1 = document.getElementById("guideStep1");
+    const s2 = document.getElementById("guideStep2");
+    const s3 = document.getElementById("guideStep3");
+    if (!s1 || !s2 || !s3) return;
+
+    const webcamOn = Boolean(this.sensors && this.sensors.webcamActive);
+    const gyroOn = Boolean(this.sensors && this.sensors.state && this.sensors.state.gyroActive);
+    const step1Done = webcamOn || gyroOn;
+    const step2Done = Boolean(this.brushMode);
+    const paintCount = this._getActivePaintCount();
+    const step3Done = paintCount > 0;
+
+    const applyStep = (el, numElId, defaultNum, subElId, doneText, idleText, isDone, isNext) => {
+      el.classList.toggle("is-done", isDone);
+      el.classList.toggle("is-next", !isDone && isNext);
+      const numEl = document.getElementById(numElId);
+      if (numEl) numEl.textContent = isDone ? "✓" : defaultNum;
+      const subEl = document.getElementById(subElId);
+      if (subEl) subEl.textContent = isDone ? doneText : idleText;
+    };
+
+    const s1DoneLabel = webcamOn && gyroOn ? "鏡頭+陀螺儀" : webcamOn ? "鏡頭就緒" : "陀螺儀就緒";
+    applyStep(s1, "guideNum1", "①", "guideSub1", s1DoneLabel, "鏡頭 / 陀螺儀", step1Done, !step1Done && !step2Done);
+    applyStep(s2, "guideNum2", "②", "guideSub2", "創作工具已開", "油畫 · 亮粉 · 色盤", step2Done, !step2Done && step1Done);
+    applyStep(s3, "guideNum3", "③", "guideSub3", `已畫 ${paintCount} 筆`, "空中或觸控作畫", step3Done, step2Done && !step3Done);
+
+    const progressEl = document.getElementById("guideProgressText");
+    if (progressEl) {
+      const completed = (step1Done ? 1 : 0) + (step2Done ? 1 : 0) + (step3Done ? 1 : 0);
+      progressEl.textContent = completed === 3 ? "✨ 全步驟就緒" : `進度 ${completed} / 3`;
+    }
   }
 
   undoLastStroke() {
@@ -897,7 +932,7 @@ class SabrinaSpatialGallery {
   }
 
   // ==========================================================================
-  // IG-Style Floating Brush Studio + 3-Group Swipeable Swatches + 2D Spectrum
+  // Floating Brush Studio + 3-Group Swipeable Swatches + 2D Color Spectrum
   // ==========================================================================
   _initBrushStudioUI() {
     // 1. Brush type buttons
@@ -920,7 +955,7 @@ class SabrinaSpatialGallery {
     const glitterBtn = document.getElementById("glitterToggleBtn");
     if (glitterBtn) glitterBtn.addEventListener("click", () => this.setGlitterMode(!this.glitterMode));
 
-    // 4. IG-Style 2D Color Spectrum Canvas (Horizontal Hue x Vertical White->Vivid->Black)
+    // 4. 2D Color Spectrum Canvas (Horizontal Hue x Vertical White->Vivid->Black)
     const popover = document.getElementById("spectrumPopover");
     const specToggleBtn = document.getElementById("spectrumToggleBtn");
     const specCloseBtn = document.getElementById("spectrumCloseBtn");
@@ -948,7 +983,7 @@ class SabrinaSpatialGallery {
       ctx.fillStyle = hueGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // Vertical overlay: Top pure white -> middle vivid -> bottom deep black (exact IG feel)
+      // Vertical overlay: Top pure white -> middle vivid -> bottom deep black
       const lightGrad = ctx.createLinearGradient(0, 0, 0, h);
       lightGrad.addColorStop(0.0, "rgba(255,255,255,0.98)");
       lightGrad.addColorStop(0.44, "rgba(255,255,255,0)");
@@ -1024,7 +1059,7 @@ class SabrinaSpatialGallery {
       specWrap.addEventListener("pointercancel", finishSpecDrag);
     }
 
-    // 5. IG-Style 3-Group Swipeable Swatch Strip + Long-Press to Open Spectrum
+    // 5. 3-Group Swipeable Swatch Strip + Long-Press to Open Spectrum
     const swatchRow = document.getElementById("studioSwatchRow");
     const viewport = document.getElementById("studioSwatchViewport");
     const pagerDots = document.getElementById("palettePagerDots");
@@ -1047,7 +1082,7 @@ class SabrinaSpatialGallery {
           btn.title = `${sw.label}（長按開啟全彩光譜）`;
           btn.setAttribute("aria-label", sw.label);
 
-          // Tap to pick swatch; Long-press (320ms) to open IG 2D Color Spectrum!
+          // Tap to pick swatch; Long-press (320ms) to open 2D Color Spectrum!
           let holdTimer = null;
           let longPressed = false;
           let wasSwiped = false;
@@ -1291,6 +1326,7 @@ class SabrinaSpatialGallery {
             ph.innerHTML = "<span>尚未啟動攝影機</span><span>點擊右上「啟動鏡頭」開啟 AI 手勢追蹤</span>";
           }
         }
+        this._syncQuickStartGuide();
       },
     });
     this.sensors.attachPreviewCanvas(document.getElementById("webcamPreview"));
@@ -1403,8 +1439,32 @@ class SabrinaSpatialGallery {
       swatchRow.appendChild(b);
     });
 
-    // Initialize Floating Brush Studio Toolbar + IG 3-Group Swatches + 2D Spectrum Picker
+    // Initialize Floating Brush Studio Toolbar + 3-Group Swatches + 2D Spectrum Picker
     this._initBrushStudioUI();
+
+    // Quick-Start ①②③ Guided Onboarding interactive triggers
+    const gStep1 = document.getElementById("guideStep1");
+    if (gStep1) {
+      gStep1.addEventListener("click", () => {
+        if (!this.sensors.webcamActive) {
+          this.sensors.toggleWebcam();
+        } else {
+          this.showToast("✓ 感測已啟動：可用 ☝️ 油畫線 · ✌️ 轉空間 · 🤏 輕甩點點 · ✊→🖐️ 潑漆");
+        }
+      });
+    }
+    const gStep2 = document.getElementById("guideStep2");
+    if (gStep2) {
+      gStep2.addEventListener("click", () => setBrushMode(!this.brushMode));
+    }
+    const gStep3 = document.getElementById("guideStep3");
+    if (gStep3) {
+      gStep3.addEventListener("click", () => {
+        if (!this.brushMode) setBrushMode(true);
+        this.showToast("🎨 直接在畫布上滑動或舉手比 ☝️ 即可揮灑立體壓克力油畫！");
+      });
+    }
+    this._syncQuickStartGuide();
 
     // Webcam sensor controls
     document.getElementById("webcamToggleBtn").addEventListener("click", () => {
@@ -1421,6 +1481,7 @@ class SabrinaSpatialGallery {
       const on = await this.sensors.toggleHardwareGyro();
       gyroBtn.classList.toggle("on", on);
       gyroBtn.textContent = on ? "陀螺儀已開啟" : "裝置陀螺儀";
+      this._syncQuickStartGuide();
     });
 
     const gyroPad = document.getElementById("gyroPad");
@@ -1586,7 +1647,7 @@ class SabrinaSpatialGallery {
       pointerDownPos = { x: e.clientX, y: e.clientY };
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
 
-      // Close IG color spectrum popover cleanly when user starts drawing on canvas
+      // Close 2D color spectrum popover cleanly when user starts drawing on canvas
       if (this.spectrumOpen && this._setSpectrumOpen) {
         this._setSpectrumOpen(false);
       }

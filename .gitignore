@@ -2,3 +2,8 @@
 *.log
 .vscode/
 .idea/
+
+# Internal update records & raw test media (strictly excluded from public GitHub Pages repo)
+Project Updated Record/
+Test Raw Data/
+

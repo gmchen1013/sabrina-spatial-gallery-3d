@@ -364,6 +364,141 @@ body[data-theme="gallery"] {
   padding: 0.85rem 0.9rem;
 }
 
+/* ---------- Quick-Start ①②③ Guided Onboarding Bar ---------- */
+.quickstart-guide {
+  background: linear-gradient(145deg, rgba(197, 155, 95, 0.14) 0%, rgba(138, 61, 88, 0.1) 100%);
+  border: 1px solid var(--ui-border-gold);
+  border-radius: 13px;
+  padding: 0.72rem 0.78rem 0.76rem;
+}
+
+.quickstart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.52rem;
+}
+
+.quickstart-title {
+  font-family: var(--serif);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+
+.quickstart-progress {
+  font-size: 0.68rem;
+  color: var(--ui-text-muted);
+  letter-spacing: 0.03em;
+}
+
+.guide-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.42rem;
+}
+
+.guide-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.24rem;
+  padding: 0.48rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-chip-bg);
+  color: var(--ui-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.22s ease, background 0.22s ease, transform 0.18s ease, box-shadow 0.22s ease;
+}
+
+.guide-step:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+.guide-step.is-next {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, rgba(197, 155, 95, 0.18) 0%, rgba(197, 155, 95, 0.06) 100%);
+  box-shadow: 0 0 0 1px rgba(197, 155, 95, 0.22), 0 4px 12px rgba(0, 0, 0, 0.14);
+}
+
+.guide-step.is-done {
+  border-color: rgba(114, 211, 158, 0.55);
+  background: linear-gradient(180deg, rgba(114, 211, 158, 0.16) 0%, rgba(114, 211, 158, 0.05) 100%);
+}
+
+.guide-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--gold);
+  background: rgba(197, 155, 95, 0.14);
+}
+
+.guide-step.is-next .guide-num {
+  color: #1c1317;
+  background: var(--gold);
+}
+
+.guide-step.is-done .guide-num {
+  color: #0e1d15;
+  background: #72d39e;
+  font-size: 0.72rem;
+}
+
+.guide-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.guide-label {
+  font-size: 0.73rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-sub {
+  font-size: 0.63rem;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-step.is-done .guide-sub {
+  color: #72d39e;
+}
+
+body[data-theme="gallery"] .guide-step.is-done {
+  border-color: rgba(38, 138, 86, 0.45);
+  background: linear-gradient(180deg, rgba(38, 138, 86, 0.12) 0%, rgba(38, 138, 86, 0.04) 100%);
+}
+
+body[data-theme="gallery"] .guide-step.is-done .guide-num {
+  color: #ffffff;
+  background: #268a56;
+}
+
+body[data-theme="gallery"] .guide-step.is-done .guide-sub {
+  color: #207348;
+}
+
 .sensor-card-head {
   display: flex;
   align-items: center;
@@ -981,7 +1116,7 @@ body[data-theme="gallery"] .placard-sig img {
   transform: translateX(-50%) translateY(0);
 }
 
-/* ---------- Floating Brush Studio Toolbar & IG-Style Spectrum Picker ---------- */
+/* ---------- Floating Brush Studio Toolbar & Multi-Group Spectrum Picker ---------- */
 .brush-studio {
   position: fixed;
   left: 50%;
@@ -1153,7 +1288,7 @@ body[data-theme="gallery"] .placard-sig img {
   cursor: default;
 }
 
-/* IG-Style 3-Group Swatch Strip */
+/* Multi-Group 3-Page Swatch Strip */
 .studio-color-row {
   gap: 0.38rem;
 }
@@ -1370,7 +1505,7 @@ body[data-theme="gallery"] .placard-sig img {
   text-overflow: ellipsis;
 }
 
-/* IG-Style 2D Color Spectrum Popover + Floating Teardrop Preview */
+/* 2D Color Spectrum Popover + Floating Teardrop Preview */
 .spectrum-popover {
   position: absolute;
   left: 0;
@@ -1424,7 +1559,7 @@ body[data-theme="gallery"] .placard-sig img {
   top: 50%;
 }
 
-/* IG-style floating teardrop color preview bubble */
+/* Floating teardrop color preview bubble */
 .spectrum-teardrop {
   position: absolute;
   width: 44px;
